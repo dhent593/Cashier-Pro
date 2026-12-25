@@ -2,28 +2,51 @@
 /node_modules
 /.pnp
 .pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
 
 # Next.js
 /.next/
 /out/
 /build
 
-# Debug
+# Testing & Coverage
+/coverage
+
+# Debug Logs
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
 
-# Local env files
+# Environment Variables (JANGAN commit secret / service role key!)
 .env
-.env*.local
+.env.*
+!.env.example
 
 # Vercel
 .vercel
+
+# Supabase Local
+/supabase/.branches
+/supabase/.temp
 
 # TypeScript
 *.tsbuildinfo
 next-env.d.ts
 
+# IDE & Editor
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+
 # OS
 .DS_Store
 Thumbs.db
+desktop.ini

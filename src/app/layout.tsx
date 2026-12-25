@@ -10,7 +10,10 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "CashierPro — POS & Inventory Management",
+  title: {
+    default: "CashierPro-POS",
+    template: "CashierPro-%s",
+  },
   description:
     "Sistem kasir (POS) dan manajemen inventori multi-cabang terpadu dengan Next.js dan Supabase.",
 };

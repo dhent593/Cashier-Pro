@@ -49,3 +49,18 @@ export const PAGE_TITLES: Record<string, string> = {
   "/users": "User & Karyawan",
   "/settings": "Pengaturan",
 };
+
+export const TAB_TITLES: Record<string, string> = {
+  "/": "Dashboard",
+  "/pos": "POS",
+  "/inventory": "Manajemen Barang",
+  "/inventory/new": "Input Barang",
+  "/sales": "Penjualan",
+  "/receipts/new": "Buat Nota",
+  "/customers": "Pelanggan",
+  "/purchase-orders": "Purchase Orders",
+  "/vendors": "Vendors",
+  "/branches": "Cabang",
+  "/users": "User & Karyawan",
+  "/settings": "Pengaturan",
+};

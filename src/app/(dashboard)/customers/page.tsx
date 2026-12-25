@@ -1,7 +1,10 @@
+import type { Metadata } from "next";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { CustomersClient } from "@/components/customers/customers-client";
 import type { Customer } from "@/types/database";
+
+export const metadata: Metadata = { title: "Pelanggan" };
 
 export default async function CustomersPage() {
   const ctx = await requireRole(["owner", "admin", "kasir"]);

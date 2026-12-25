@@ -1,7 +1,10 @@
+import type { Metadata } from "next";
 import { getAppContext } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { InventoryClient } from "@/components/inventory/inventory-client";
 import type { Category, Product, ProductWithStock } from "@/types/database";
+
+export const metadata: Metadata = { title: "Manajemen Barang" };
 
 export default async function InventoryPage() {
   const ctx = await getAppContext();

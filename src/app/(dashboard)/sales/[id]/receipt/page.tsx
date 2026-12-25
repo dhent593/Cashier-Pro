@@ -1,8 +1,11 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { ReceiptView } from "@/components/receipt/receipt-view";
 import type { SalesOrder, SalesOrderItem } from "@/types/database";
+
+export const metadata: Metadata = { title: "Cetak Nota" };
 
 export default async function ReceiptPage({
   params,

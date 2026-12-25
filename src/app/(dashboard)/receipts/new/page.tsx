@@ -1,7 +1,10 @@
+import type { Metadata } from "next";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { ManualReceiptClient } from "@/components/receipt/manual-receipt-client";
 import type { Customer, Product } from "@/types/database";
+
+export const metadata: Metadata = { title: "Buat Nota" };
 
 export default async function ManualReceiptPage() {
   const ctx = await requireRole(["owner", "admin", "kasir"]);

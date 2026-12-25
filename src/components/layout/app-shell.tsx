@@ -26,7 +26,7 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { ROLE_LABELS } from "@/lib/format";
-import { NAV_ITEMS, PAGE_TITLES, type NavItem } from "@/lib/nav";
+import { NAV_ITEMS, PAGE_TITLES, TAB_TITLES, type NavItem } from "@/lib/nav";
 import { setActiveBranchAction, signOutAction } from "@/app/actions/auth";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { RouteSkeleton } from "@/components/ui/route-skeleton";
@@ -168,6 +168,16 @@ export function AppShell({
     (displayPath.startsWith("/sales/") && displayPath.endsWith("/receipt")
       ? "Cetak Nota"
       : "CashierPro");
+
+  const tabTitle =
+    TAB_TITLES[displayPath] ??
+    (displayPath.startsWith("/sales/") && displayPath.endsWith("/receipt")
+      ? "Cetak Nota"
+      : "POS");
+
+  useEffect(() => {
+    document.title = `CashierPro-${tabTitle}`;
+  }, [tabTitle]);
 
   const handleBranchChange = (branchId: string) => {
     startTransition(async () => {

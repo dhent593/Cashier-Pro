@@ -1,0 +1,494 @@
+-- =============================================================================
+-- CashierPro Atomic RPC Functions & Auth Helpers
+-- File: supabase/migrations/0002_rpc_functions.sql
+-- =============================================================================
+
+-- ---------- Auth helper functions (SECURITY DEFINER agar bebas rekursi RLS) ----------
+create or replace function public.current_user_role()
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select role from public.profiles where id = auth.uid() and is_active = true limit 1;
+$$;
+
+create or replace function public.current_user_branch_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select branch_id from public.profiles where id = auth.uid() and is_active = true limit 1;
+$$;
+
+create or replace function public.current_user_is_active()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce((select is_active from public.profiles where id = auth.uid()), false);
+$$;
+
+-- Helper: cek apakah user boleh mengakses branch tertentu
+create or replace function public.can_access_branch(target_branch_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select
+    public.current_user_is_active()
+    and (
+      public.current_user_role() = 'owner'
+      or public.current_user_branch_id() = target_branch_id
+    );
+$$;
+
+-- ---------- Generate nomor invoice / PO unik per cabang ----------
+create or replace function public.next_invoice_number(p_branch_id uuid)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_prefix text;
+  v_seq bigint;
+begin
+  select invoice_prefix into v_prefix from public.branches where id = p_branch_id;
+  if v_prefix is null then
+    v_prefix := 'INV';
+  end if;
+  v_seq := nextval('public.invoice_seq');
+  return v_prefix || '-' || to_char(now(), 'YYYYMM') || '-' || lpad(v_seq::text, 4, '0');
+end;
+$$;
+
+create or replace function public.next_po_number()
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_seq bigint;
+begin
+  v_seq := nextval('public.po_seq');
+  return 'PO-' || to_char(now(), 'YYYYMM') || '-' || lpad(v_seq::text, 4, '0');
+end;
+$$;
+
+-- ---------- RPC 1: create_sales_order (Transaksi POS / Nota Manual Atomik) ----------
+-- p_items JSONB format:
+-- [
+--   { "product_id": "uuid"|null, "name": "optional for manual", "sku": "", "unit_price": 0, "discount_per_unit": 0, "qty": 1, "tax_rate": 11 }
+-- ]
+create or replace function public.create_sales_order(
+  p_branch_id uuid,
+  p_customer_id uuid,
+  p_payment_method text,
+  p_amount_paid numeric,
+  p_items jsonb,
+  p_notes text default '',
+  p_is_manual_receipt boolean default false
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user_id uuid := auth.uid();
+  v_role text;
+  v_cashier_name text;
+  v_customer_name text := 'Walk-in Customer';
+  v_invoice_number text;
+  v_order_id uuid;
+  v_item jsonb;
+  v_prod record;
+  v_stock integer;
+  v_new_stock integer;
+  v_product_id uuid;
+  v_qty integer;
+  v_unit_price numeric(14,2);
+  v_unit_cost numeric(14,2);
+  v_discount numeric(14,2);
+  v_tax_rate numeric(5,2);
+  v_name text;
+  v_sku text;
+  v_line_base numeric(14,2);
+  v_line_tax numeric(14,2);
+  v_line_disc numeric(14,2);
+  v_line_total numeric(14,2);
+  v_sub_total numeric(14,2) := 0;
+  v_discount_total numeric(14,2) := 0;
+  v_tax_total numeric(14,2) := 0;
+  v_grand_total numeric(14,2) := 0;
+  v_total_profit numeric(14,2) := 0;
+  v_change numeric(14,2) := 0;
+begin
+  if v_user_id is null then
+    raise exception 'Unauthorized: silakan login terlebih dahulu.';
+  end if;
+
+  select role, full_name into v_role, v_cashier_name
+  from public.profiles
+  where id = v_user_id and is_active = true;
+
+  if v_role is null or v_role not in ('owner', 'admin', 'kasir') then
+    raise exception 'Forbidden: role Anda tidak memiliki izin membuat transaksi.';
+  end if;
+
+  if not public.can_access_branch(p_branch_id) then
+    raise exception 'Forbidden: Anda tidak memiliki akses ke cabang ini.';
+  end if;
+
+  if p_payment_method not in ('cash', 'transfer', 'qris') then
+    raise exception 'Metode pembayaran tidak valid.';
+  end if;
+
+  if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
+    raise exception 'Keranjang belanja kosong.';
+  end if;
+
+  if p_customer_id is not null then
+    select name into v_customer_name from public.customers where id = p_customer_id;
+    if v_customer_name is null then
+      v_customer_name := 'Walk-in Customer';
+    end if;
+  end if;
+
+  v_invoice_number := public.next_invoice_number(p_branch_id);
+
+  insert into public.sales_orders (
+    branch_id, invoice_number, customer_id, customer_name_snapshot,
+    cashier_id, cashier_name_snapshot, payment_method, status,
+    is_manual_receipt, notes
+  ) values (
+    p_branch_id, v_invoice_number, p_customer_id, v_customer_name,
+    v_user_id, v_cashier_name, p_payment_method, 'completed',
+    coalesce(p_is_manual_receipt, false), coalesce(p_notes, '')
+  )
+  returning id into v_order_id;
+
+  -- Proses setiap item
+  for v_item in select * from jsonb_array_elements(p_items)
+  loop
+    v_qty := coalesce((v_item->>'qty')::integer, 0);
+    if v_qty <= 0 then
+      raise exception 'Jumlah (qty) item harus lebih dari 0.';
+    end if;
+
+    v_discount := greatest(0, coalesce((v_item->>'discount_per_unit')::numeric, 0));
+    v_tax_rate := least(100, greatest(0, coalesce((v_item->>'tax_rate')::numeric, 0)));
+
+    if (v_item->>'product_id') is not null and (v_item->>'product_id') <> '' then
+      v_product_id := (v_item->>'product_id')::uuid;
+
+      select id, sku, name, cost_price, selling_price, is_active
+        into v_prod
+      from public.products
+      where id = v_product_id;
+
+      if v_prod.id is null or v_prod.is_active = false then
+        raise exception 'Produk tidak ditemukan atau sudah dinonaktifkan.';
+      end if;
+
+      -- Row lock pada stok cabang agar bebas race condition
+      select stock into v_stock
+      from public.branch_stocks
+      where branch_id = p_branch_id and product_id = v_product_id
+      for update;
+
+      if v_stock is null or v_stock < v_qty then
+        raise exception 'Stok tidak mencukupi untuk produk "%" (tersedia: %).', v_prod.name, coalesce(v_stock, 0);
+      end if;
+
+      v_new_stock := v_stock - v_qty;
+      update public.branch_stocks
+      set stock = v_new_stock
+      where branch_id = p_branch_id and product_id = v_product_id;
+
+      -- Gunakan harga asli dari database (anti manipulasi dari client)
+      v_unit_price := v_prod.selling_price;
+      v_unit_cost := v_prod.cost_price;
+      v_name := v_prod.name;
+      v_sku := v_prod.sku;
+
+      insert into public.stock_movements (
+        branch_id, product_id, type, qty_change, stock_after,
+        reference_id, note, created_by
+      ) values (
+        p_branch_id, v_product_id, 'sale', -v_qty, v_new_stock,
+        v_invoice_number, 'Penjualan kasir ' || v_invoice_number, v_user_id
+      );
+    else
+      -- Item manual (hanya untuk mode buat nota manual)
+      if not coalesce(p_is_manual_receipt, false) then
+        raise exception 'Item tanpa produk hanya diperbolehkan pada fitur Buat Nota Manual.';
+      end if;
+      v_product_id := null;
+      v_name := trim(coalesce(v_item->>'name', 'Item Manual'));
+      v_sku := trim(coalesce(v_item->>'sku', 'MANUAL'));
+      v_unit_price := greatest(0, coalesce((v_item->>'unit_price')::numeric, 0));
+      v_unit_cost := 0;
+    end if;
+
+    v_discount := least(v_discount, v_unit_price);
+    v_line_disc := v_discount * v_qty;
+    v_line_base := (v_unit_price - v_discount) * v_qty;
+    v_line_tax := round(v_line_base * (v_tax_rate / 100.0), 2);
+    v_line_total := v_line_base + v_line_tax;
+
+    insert into public.sales_order_items (
+      order_id, product_id, product_name_snapshot, sku_snapshot,
+      unit_price, unit_cost, discount_per_unit, qty, tax_rate, line_total
+    ) values (
+      v_order_id, v_product_id, v_name, v_sku,
+      v_unit_price, v_unit_cost, v_discount, v_qty, v_tax_rate, v_line_total
+    );
+
+    v_sub_total := v_sub_total + v_line_base;
+    v_discount_total := v_discount_total + v_line_disc;
+    v_tax_total := v_tax_total + v_line_tax;
+    v_grand_total := v_grand_total + v_line_total;
+    if v_product_id is not null then
+      v_total_profit := v_total_profit + ((v_unit_price - v_discount - v_unit_cost) * v_qty);
+    end if;
+  end loop;
+
+  if p_amount_paid < v_grand_total then
+    raise exception 'Nominal bayar (%) kurang dari total tagihan (%).', p_amount_paid, v_grand_total;
+  end if;
+
+  v_change := greatest(0, p_amount_paid - v_grand_total);
+
+  update public.sales_orders
+  set sub_total = v_sub_total,
+      discount_total = v_discount_total,
+      tax_total = v_tax_total,
+      grand_total = v_grand_total,
+      amount_paid = p_amount_paid,
+      change_amount = v_change,
+      total_profit = v_total_profit
+  where id = v_order_id;
+
+  return jsonb_build_object(
+    'id', v_order_id,
+    'invoice_number', v_invoice_number,
+    'grand_total', v_grand_total,
+    'change_amount', v_change
+  );
+end;
+$$;
+
+-- ---------- RPC 2: void_sales_order (Batalkan transaksi & kembalikan stok) ----------
+create or replace function public.void_sales_order(
+  p_order_id uuid,
+  p_reason text default ''
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user_id uuid := auth.uid();
+  v_role text;
+  v_order record;
+  v_item record;
+  v_stock integer;
+  v_new_stock integer;
+begin
+  if v_user_id is null then
+    raise exception 'Unauthorized.';
+  end if;
+
+  v_role := public.current_user_role();
+  if v_role is null or v_role not in ('owner', 'admin') then
+    raise exception 'Forbidden: hanya Owner/Admin yang dapat membatalkan transaksi.';
+  end if;
+
+  select * into v_order from public.sales_orders where id = p_order_id for update;
+  if v_order.id is null then
+    raise exception 'Transaksi tidak ditemukan.';
+  end if;
+
+  if not public.can_access_branch(v_order.branch_id) then
+    raise exception 'Forbidden: transaksi berada di cabang lain.';
+  end if;
+
+  if v_order.status = 'void' then
+    raise exception 'Transaksi sudah dibatalkan sebelumnya.';
+  end if;
+
+  update public.sales_orders
+  set status = 'void',
+      void_reason = coalesce(nullif(trim(p_reason), ''), 'Dibatalkan oleh ' || v_role),
+      voided_at = now(),
+      voided_by = v_user_id
+  where id = p_order_id;
+
+  for v_item in select * from public.sales_order_items where order_id = p_order_id and product_id is not null
+  loop
+    insert into public.branch_stocks (branch_id, product_id, stock)
+    values (v_order.branch_id, v_item.product_id, 0)
+    on conflict (branch_id, product_id) do nothing;
+
+    select stock into v_stock
+    from public.branch_stocks
+    where branch_id = v_order.branch_id and product_id = v_item.product_id
+    for update;
+
+    v_new_stock := v_stock + v_item.qty;
+    update public.branch_stocks
+    set stock = v_new_stock
+    where branch_id = v_order.branch_id and product_id = v_item.product_id;
+
+    insert into public.stock_movements (
+      branch_id, product_id, type, qty_change, stock_after,
+      reference_id, note, created_by
+    ) values (
+      v_order.branch_id, v_item.product_id, 'void_return', v_item.qty, v_new_stock,
+      v_order.invoice_number, 'Retur void ' || v_order.invoice_number, v_user_id
+    );
+  end loop;
+end;
+$$;
+
+-- ---------- RPC 3: receive_purchase_order (Terima PO & tambah stok cabang) ----------
+create or replace function public.receive_purchase_order(p_po_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user_id uuid := auth.uid();
+  v_role text;
+  v_po record;
+  v_item record;
+  v_stock integer;
+  v_new_stock integer;
+begin
+  if v_user_id is null then
+    raise exception 'Unauthorized.';
+  end if;
+
+  v_role := public.current_user_role();
+  if v_role is null or v_role not in ('owner', 'admin', 'gudang') then
+    raise exception 'Forbidden: tidak memiliki izin menerima PO.';
+  end if;
+
+  select * into v_po from public.purchase_orders where id = p_po_id for update;
+  if v_po.id is null then
+    raise exception 'Purchase Order tidak ditemukan.';
+  end if;
+
+  if not public.can_access_branch(v_po.branch_id) then
+    raise exception 'Forbidden: PO berada di cabang lain.';
+  end if;
+
+  if v_po.status <> 'pending' then
+    raise exception 'PO sudah diproses (%).', v_po.status;
+  end if;
+
+  update public.purchase_orders
+  set status = 'received',
+      received_by = v_user_id,
+      received_at = now()
+  where id = p_po_id;
+
+  for v_item in select * from public.purchase_order_items where po_id = p_po_id
+  loop
+    insert into public.branch_stocks (branch_id, product_id, stock)
+    values (v_po.branch_id, v_item.product_id, 0)
+    on conflict (branch_id, product_id) do nothing;
+
+    select stock into v_stock
+    from public.branch_stocks
+    where branch_id = v_po.branch_id and product_id = v_item.product_id
+    for update;
+
+    v_new_stock := v_stock + v_item.qty;
+    update public.branch_stocks
+    set stock = v_new_stock
+    where branch_id = v_po.branch_id and product_id = v_item.product_id;
+
+    insert into public.stock_movements (
+      branch_id, product_id, type, qty_change, stock_after,
+      reference_id, note, created_by
+    ) values (
+      v_po.branch_id, v_item.product_id, 'purchase', v_item.qty, v_new_stock,
+      v_po.po_number, 'Restock PO ' || v_po.po_number, v_user_id
+    );
+  end loop;
+end;
+$$;
+
+-- ---------- RPC 4: adjust_branch_stock (Penyesuaian stok + audit trail) ----------
+create or replace function public.adjust_branch_stock(
+  p_branch_id uuid,
+  p_product_id uuid,
+  p_qty_change integer,
+  p_note text default ''
+)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user_id uuid := auth.uid();
+  v_role text;
+  v_stock integer;
+  v_new_stock integer;
+begin
+  if v_user_id is null then
+    raise exception 'Unauthorized.';
+  end if;
+
+  v_role := public.current_user_role();
+  if v_role is null or v_role not in ('owner', 'admin', 'gudang') then
+    raise exception 'Forbidden: tidak memiliki izin mengubah stok.';
+  end if;
+
+  if not public.can_access_branch(p_branch_id) then
+    raise exception 'Forbidden: tidak memiliki akses ke cabang ini.';
+  end if;
+
+  insert into public.branch_stocks (branch_id, product_id, stock)
+  values (p_branch_id, p_product_id, 0)
+  on conflict (branch_id, product_id) do nothing;
+
+  select stock into v_stock
+  from public.branch_stocks
+  where branch_id = p_branch_id and product_id = p_product_id
+  for update;
+
+  v_new_stock := v_stock + p_qty_change;
+  if v_new_stock < 0 then
+    raise exception 'Stok akhir tidak boleh negatif (stok saat ini: %).', v_stock;
+  end if;
+
+  update public.branch_stocks
+  set stock = v_new_stock
+  where branch_id = p_branch_id and product_id = p_product_id;
+
+  insert into public.stock_movements (
+    branch_id, product_id, type, qty_change, stock_after,
+    reference_id, note, created_by
+  ) values (
+    p_branch_id, p_product_id, 'adjustment', p_qty_change, v_new_stock,
+    'ADJ', coalesce(nullif(trim(p_note), ''), 'Penyesuaian stok manual'), v_user_id
+  );
+
+  return v_new_stock;
+end;
+$$;

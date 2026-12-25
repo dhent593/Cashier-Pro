@@ -1,0 +1,71 @@
+import type { CurrencySymbol, UserRole } from "@/types/database";
+
+export function fmtMoney(val: number | string | null | undefined, currency: CurrencySymbol = "Rp"): string {
+  const num = Number(val) || 0;
+  if (currency === "Rp") {
+    return "Rp " + Math.round(num).toLocaleString("id-ID");
+  }
+  if (currency === "₹") {
+    return "₹ " + num.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+  }
+  return "$ " + num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+export function fmtCompact(val: number | string | null | undefined, currency: CurrencySymbol = "Rp"): string {
+  const num = Number(val) || 0;
+  if (Math.abs(num) >= 1_000_000_000) return `${currency} ${(num / 1_000_000_000).toFixed(2)}B`;
+  if (Math.abs(num) >= 1_000_000) return `${currency} ${(num / 1_000_000).toFixed(2)}M`;
+  if (Math.abs(num) >= 1_000) return `${currency} ${(num / 1_000).toFixed(1)}K`;
+  return fmtMoney(num, currency);
+}
+
+export function formatDate(iso: string | Date): string {
+  const d = typeof iso === "string" ? new Date(iso) : iso;
+  return d.toLocaleDateString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+export function formatDateTime(iso: string | Date): string {
+  const d = typeof iso === "string" ? new Date(iso) : iso;
+  return d.toLocaleString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export const ROLE_LABELS: Record<UserRole, string> = {
+  owner: "Owner",
+  admin: "Admin",
+  kasir: "Kasir",
+  gudang: "Gudang",
+};
+
+export const PAYMENT_LABELS: Record<string, string> = {
+  cash: "Cash",
+  transfer: "Transfer",
+  qris: "QRIS",
+};
+
+export const MOVEMENT_LABELS: Record<string, string> = {
+  initial: "Stok Awal",
+  sale: "Penjualan",
+  void_return: "Retur Void",
+  purchase: "Restock PO",
+  adjustment: "Penyesuaian",
+  transfer_in: "Transfer Masuk",
+  transfer_out: "Transfer Keluar",
+};
+
+export function toCsvValue(value: unknown): string {
+  const str = String(value ?? "");
+  if (str.includes(",") || str.includes('"') || str.includes("\n")) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}

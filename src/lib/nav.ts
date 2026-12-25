@@ -1,0 +1,51 @@
+import type { UserRole } from "@/types/database";
+
+export interface NavItem {
+  label: string;
+  href: string;
+  icon:
+    | "dashboard"
+    | "pos"
+    | "inventory"
+    | "inventory-new"
+    | "sales"
+    | "receipts-new"
+    | "customers"
+    | "purchase-orders"
+    | "vendors"
+    | "branches"
+    | "users"
+    | "settings";
+  roles: UserRole[];
+  group: number;
+}
+
+export const NAV_ITEMS: NavItem[] = [
+  { label: "Dashboard", href: "/", icon: "dashboard", roles: ["owner", "admin", "kasir", "gudang"], group: 1 },
+  { label: "Kasir (POS)", href: "/pos", icon: "pos", roles: ["owner", "admin", "kasir"], group: 1 },
+  { label: "Manajemen Barang", href: "/inventory", icon: "inventory", roles: ["owner", "admin", "kasir", "gudang"], group: 2 },
+  { label: "Input Barang", href: "/inventory/new", icon: "inventory-new", roles: ["owner", "admin", "gudang"], group: 2 },
+  { label: "Penjualan", href: "/sales", icon: "sales", roles: ["owner", "admin", "kasir"], group: 3 },
+  { label: "Buat Nota", href: "/receipts/new", icon: "receipts-new", roles: ["owner", "admin", "kasir"], group: 3 },
+  { label: "Pelanggan", href: "/customers", icon: "customers", roles: ["owner", "admin", "kasir"], group: 3 },
+  { label: "Purchase Orders", href: "/purchase-orders", icon: "purchase-orders", roles: ["owner", "admin", "gudang"], group: 4 },
+  { label: "Vendors", href: "/vendors", icon: "vendors", roles: ["owner", "admin", "gudang"], group: 4 },
+  { label: "Cabang", href: "/branches", icon: "branches", roles: ["owner", "admin"], group: 5 },
+  { label: "User & Karyawan", href: "/users", icon: "users", roles: ["owner", "admin"], group: 5 },
+  { label: "Pengaturan", href: "/settings", icon: "settings", roles: ["owner", "admin", "kasir", "gudang"], group: 6 },
+];
+
+export const PAGE_TITLES: Record<string, string> = {
+  "/": "Dashboard",
+  "/pos": "Kasir (POS)",
+  "/inventory": "Manajemen Barang",
+  "/inventory/new": "Input Barang Baru",
+  "/sales": "Riwayat Penjualan",
+  "/receipts/new": "Buat Nota",
+  "/customers": "Pelanggan",
+  "/purchase-orders": "Purchase Orders",
+  "/vendors": "Vendors",
+  "/branches": "Manajemen Cabang",
+  "/users": "User & Karyawan",
+  "/settings": "Pengaturan",
+};

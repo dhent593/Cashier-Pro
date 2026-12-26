@@ -160,6 +160,24 @@ body {
     font-size: 11.5px !important;
   }
 
+  #receipt-print-area.invoice-paper-a4 {
+    width: 100% !important;
+    max-width: 210mm !important;
+    padding: 10mm !important;
+    font-size: 12px !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  /* Pastikan saat cetak dari dalam modal popup tidak terpotong */
+  .print-modal-root {
+    position: static !important;
+    background: transparent !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+
   .no-print {
     display: none !important;
   }

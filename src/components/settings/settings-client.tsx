@@ -21,6 +21,7 @@ export function SettingsClient({ profile, settings }: SettingsClientProps) {
     default_tax_rate: String(settings.default_tax_rate),
     default_paper_size: settings.default_paper_size,
     receipt_footer: settings.receipt_footer,
+    bank_info: settings.bank_info ?? "",
   });
   const [savingStore, setSavingStore] = useState(false);
 
@@ -45,6 +46,7 @@ export function SettingsClient({ profile, settings }: SettingsClientProps) {
         default_tax_rate: Math.min(100, Math.max(0, Number(storeForm.default_tax_rate) || 0)),
         default_paper_size: storeForm.default_paper_size as PaperSize,
         receipt_footer: storeForm.receipt_footer.trim(),
+        bank_info: storeForm.bank_info.trim(),
       })
       .eq("id", 1);
 
@@ -168,7 +170,21 @@ export function SettingsClient({ profile, settings }: SettingsClientProps) {
             </div>
             <div className="sm:col-span-2">
               <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                Footer Nota Thermal
+                Info Rekening Bank (untuk Surat Invoice Tempo & Pengingat WA)
+              </label>
+              <textarea
+                rows={2}
+                placeholder="Contoh: BCA 1234567890 a.n. Nama Toko"
+                value={storeForm.bank_info}
+                onChange={(e) =>
+                  setStoreForm({ ...storeForm, bank_info: e.target.value })
+                }
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                Footer Nota Thermal / Surat
               </label>
               <textarea
                 rows={2}

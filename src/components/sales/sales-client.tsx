@@ -2,12 +2,26 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Ban, Download, FilePlus2, Plus, Printer, Search } from "lucide-react";
+import { Ban, Download, FilePlus2, Plus, Printer, Search, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
-import { fmtMoney, formatDateTime, PAYMENT_LABELS, toCsvValue } from "@/lib/format";
+import {
+  fmtMoney,
+  formatDate,
+  formatDateTime,
+  PAYMENT_LABELS,
+  PAYMENT_STATUS_LABELS,
+  toCsvValue,
+} from "@/lib/format";
+import { getOrderRemaining, isOrderOverdue } from "@/lib/receipt";
 import { Modal } from "@/components/ui/modal";
-import type { CurrencySymbol, SalesOrder, UserRole } from "@/types/database";
+import { SettlePaymentModal } from "@/components/receivables/settle-payment-modal";
+import type {
+  CurrencySymbol,
+  PaymentStatus,
+  SalesOrder,
+  UserRole,
+} from "@/types/database";
 
 interface SalesClientProps {
   initialOrders: SalesOrder[];
@@ -28,12 +42,14 @@ export function SalesClient({
   const [search, setSearch] = useState("");
   const [paymentFilter, setPaymentFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [payStatusFilter, setPayStatusFilter] = useState("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
 
   const [voidTarget, setVoidTarget] = useState<SalesOrder | null>(null);
   const [voidReason, setVoidReason] = useState("");
   const [voiding, setVoiding] = useState(false);
+  const [settleTarget, setSettleTarget] = useState<SalesOrder | null>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -45,12 +61,14 @@ export function SalesClient({
         o.cashier_name_snapshot.toLowerCase().includes(q);
       const matchPay = paymentFilter === "all" || o.payment_method === paymentFilter;
       const matchStatus = statusFilter === "all" || o.status === statusFilter;
+      const ps = o.payment_status ?? "paid";
+      const matchPayStatus = payStatusFilter === "all" || ps === payStatusFilter;
       const day = o.created_at.slice(0, 10);
       const matchFrom = !dateFrom || day >= dateFrom;
       const matchTo = !dateTo || day <= dateTo;
-      return matchQ && matchPay && matchStatus && matchFrom && matchTo;
+      return matchQ && matchPay && matchStatus && matchPayStatus && matchFrom && matchTo;
     });
-  }, [orders, search, paymentFilter, statusFilter, dateFrom, dateTo]);
+  }, [orders, search, paymentFilter, statusFilter, payStatusFilter, dateFrom, dateTo]);
 
   const handleVoid = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -154,7 +172,7 @@ export function SalesClient({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
             <select
               value={paymentFilter}
               onChange={(e) => setPaymentFilter(e.target.value)}
@@ -164,13 +182,24 @@ export function SalesClient({
               <option value="cash">Cash</option>
               <option value="transfer">Transfer</option>
               <option value="qris">QRIS</option>
+              <option value="tempo">Tempo</option>
+            </select>
+            <select
+              value={payStatusFilter}
+              onChange={(e) => setPayStatusFilter(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm bg-white"
+            >
+              <option value="all">Status Bayar</option>
+              <option value="paid">Lunas</option>
+              <option value="partial">DP / Sebagian</option>
+              <option value="unpaid">Belum Lunas</option>
             </select>
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm bg-white"
             >
-              <option value="all">Semua Status</option>
+              <option value="all">Status Order</option>
               <option value="completed">Selesai</option>
               <option value="void">Void / Batal</option>
             </select>
@@ -237,23 +266,60 @@ export function SalesClient({
                       {fmtMoney(o.grand_total, currency)}
                     </td>
                     <td className="py-3 px-3 text-center">
-                      {o.status === "completed" ? (
-                        <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold">
-                          Selesai
-                        </span>
-                      ) : (
+                      {o.status === "void" ? (
                         <span
                           title={o.void_reason ?? ""}
                           className="px-2.5 py-1 rounded-full bg-red-50 text-red-600 text-xs font-semibold"
                         >
                           Void
                         </span>
+                      ) : (o.payment_status ?? "paid") === "paid" ? (
+                        <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold">
+                          Lunas
+                        </span>
+                      ) : (
+                        <div className="flex flex-col items-center gap-0.5">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                              o.payment_status === "partial"
+                                ? "bg-amber-50 text-amber-700"
+                                : "bg-red-50 text-red-600"
+                            }`}
+                          >
+                            {PAYMENT_STATUS_LABELS[o.payment_status ?? "unpaid"]}
+                          </span>
+                          {o.due_date && (
+                            <span
+                              className={`text-[10px] font-medium ${
+                                isOrderOverdue(o) ? "text-red-600 font-bold" : "text-slate-400"
+                              }`}
+                            >
+                              JT {formatDate(o.due_date)}
+                            </span>
+                          )}
+                        </div>
                       )}
                     </td>
                     <td className="py-3 px-3 text-right whitespace-nowrap">
+                      {o.status === "completed" &&
+                        (o.payment_status ?? "paid") !== "paid" &&
+                        getOrderRemaining(o) > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setSettleTarget(o)}
+                            title="Lunasi / Cicil Nota"
+                            className="w-8 h-8 rounded-lg hover:bg-emerald-50 text-emerald-600 inline-flex items-center justify-center transition"
+                          >
+                            <Wallet className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       <Link
-                        href={`/sales/${o.id}/receipt`}
-                        title="Cetak Nota Thermal"
+                        href={
+                          o.payment_method === "tempo" || o.is_manual_receipt
+                            ? `/sales/${o.id}/receipt?format=a4`
+                            : `/sales/${o.id}/receipt`
+                        }
+                        title="Cetak Nota / Surat"
                         className="w-8 h-8 rounded-lg hover:bg-brand-light text-slate-500 hover:text-brand inline-flex items-center justify-center transition"
                       >
                         <Printer className="w-3.5 h-3.5" />
@@ -325,6 +391,25 @@ export function SalesClient({
           </div>
         </form>
       </Modal>
+      <SettlePaymentModal
+        open={Boolean(settleTarget)}
+        order={settleTarget}
+        currency={currency}
+        onClose={() => setSettleTarget(null)}
+        onSettled={(updated) => {
+          setOrders((prev) =>
+            prev.map((o) =>
+              o.id === updated.order_id
+                ? {
+                    ...o,
+                    amount_paid: updated.amount_paid,
+                    payment_status: updated.payment_status as PaymentStatus,
+                  }
+                : o
+            )
+          );
+        }}
+      />
     </div>
   );
 }

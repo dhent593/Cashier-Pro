@@ -12,7 +12,7 @@ export default async function DashboardPage() {
   const ninetyDaysAgo = new Date(Date.now() - 90 * 86400000).toISOString();
   const canSeeSales = ["owner", "admin", "kasir"].includes(ctx.profile.role);
 
-  const [ordersRes, stocksRes] = await Promise.all([
+  const [ordersRes, stocksRes, receivablesRes] = await Promise.all([
     canSeeSales && ctx.activeBranchId
       ? supabase
           .from("sales_orders")
@@ -28,30 +28,45 @@ export default async function DashboardPage() {
           .select("stock, min_stock, products!inner(id, sku, name, min_stock, is_active)")
           .eq("branch_id", ctx.activeBranchId)
       : Promise.resolve({ data: [] as unknown[] }),
+    canSeeSales && ctx.activeBranchId
+      ? supabase
+          .from("sales_orders")
+          .select("grand_total, amount_paid, due_date")
+          .eq("branch_id", ctx.activeBranchId)
+          .eq("status", "completed")
+          .neq("payment_status", "paid")
+      : Promise.resolve({ data: [] as { grand_total: number; amount_paid: number; due_date: string | null }[] }),
   ]);
+
+  const todayMs = new Date().setHours(0, 0, 0, 0);
+  const unpaidRows = receivablesRes.data ?? [];
+  const receivableSummary = {
+    count: unpaidRows.length,
+    totalRemaining: unpaidRows.reduce(
+      (s, r) => s + Math.max(0, Number(r.grand_total || 0) - Number(r.amount_paid || 0)),
+      0
+    ),
+    overdueCount: unpaidRows.filter(
+      (r) => r.due_date && new Date(`${r.due_date}T00:00:00`).getTime() < todayMs
+    ).length,
+  };
 
   const orders = ordersRes.data ?? [];
 
-  // Top 5 products from completed orders in this branch
-  let topProducts: { name: string; qty: number }[] = [];
+  // Top products per order (agar doughnut ikut terfilter & beranimasi saat ganti 7/30/90 hari)
+  let orderItems: { created_at: string; name: string; qty: number }[] = [];
   if (canSeeSales && orders.length > 0) {
-    const orderIds = orders.map((o) => o.id);
+    const orderDateMap = new Map(orders.map((o) => [o.id, o.created_at]));
     const { data: items } = await supabase
       .from("sales_order_items")
-      .select("product_name_snapshot, qty")
-      .in("order_id", orderIds);
+      .select("order_id, product_name_snapshot, qty")
+      .in("order_id", Array.from(orderDateMap.keys()));
 
-    const map = new Map<string, number>();
-    for (const it of items ?? []) {
-      map.set(
-        it.product_name_snapshot,
-        (map.get(it.product_name_snapshot) ?? 0) + (Number(it.qty) || 0)
-      );
-    }
-    topProducts = Array.from(map.entries())
-      .map(([name, qty]) => ({ name, qty }))
-      .sort((a, b) => b.qty - a.qty)
-      .slice(0, 5);
+    orderItems = (items ?? []).map((it) => ({
+      created_at: orderDateMap.get(it.order_id) ?? orders[0].created_at,
+      name: it.product_name_snapshot,
+      qty: Number(it.qty) || 0,
+    }));
   }
 
   // Low stock rows
@@ -79,8 +94,9 @@ export default async function DashboardPage() {
   return (
     <DashboardClient
       orders={orders}
-      topProducts={topProducts}
+      orderItems={orderItems}
       lowStocks={lowStocks}
+      receivableSummary={receivableSummary}
       activeBranchName={ctx.activeBranch?.name ?? "-"}
       currency={ctx.settings.currency}
       role={ctx.profile.role}

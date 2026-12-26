@@ -48,10 +48,9 @@ export default async function POSPage() {
       products={merged}
       categories={(categories ?? []) as Category[]}
       initialCustomers={(customers ?? []) as Customer[]}
-      activeBranchId={ctx.activeBranchId}
-      activeBranchName={ctx.activeBranch?.name ?? "-"}
-      currency={ctx.settings.currency}
-      defaultTaxRate={Number(ctx.settings.default_tax_rate) || 0}
+      activeBranch={ctx.activeBranch}
+      settings={ctx.settings}
+      cashierName={ctx.profile.full_name}
     />
   );
 }

@@ -2,10 +2,20 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { FilePlus2, Plus, Printer, Trash2 } from "lucide-react";
+import {
+  AlertCircle,
+  Banknote,
+  Building,
+  CalendarClock,
+  FilePlus2,
+  Plus,
+  Printer,
+  QrCode,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
-import { fmtMoney } from "@/lib/format";
+import { fmtMoney, formatDate } from "@/lib/format";
 import type { CurrencySymbol, Customer, PaymentMethod, Product } from "@/types/database";
 
 interface ManualItem {
@@ -37,8 +47,10 @@ export function ManualReceiptClient({
   defaultTaxRate,
 }: ManualReceiptClientProps) {
   const router = useRouter();
-  const [customerId, setCustomerId] = useState(customers[0]?.id ?? "");
+  const [customerId, setCustomerId] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
+  const [dueDays, setDueDays] = useState("14");
+  const [customDueDate, setCustomDueDate] = useState("");
   const [amountPaid, setAmountPaid] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
@@ -56,8 +68,21 @@ export function ManualReceiptClient({
     },
   ]);
 
+  const isTempo = paymentMethod === "tempo";
+
+  const computedDueDate = useMemo(() => {
+    if (customDueDate) return customDueDate;
+    const days = Math.max(0, Math.floor(Number(dueDays) || 0));
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+      d.getDate()
+    ).padStart(2, "0")}`;
+  }, [dueDays, customDueDate]);
+
   const totals = useMemo(() => {
     let subTotal = 0;
+    let discountTotal = 0;
     let taxTotal = 0;
     for (const it of items) {
       const price = Math.max(0, Number(it.unit_price) || 0);
@@ -66,12 +91,31 @@ export function ManualReceiptClient({
       const taxRate = Math.min(100, Math.max(0, Number(it.tax_rate) || 0));
       const base = (price - disc) * qty;
       subTotal += base;
+      discountTotal += disc * qty;
       taxTotal += Math.round(base * (taxRate / 100) * 100) / 100;
     }
     const grandTotal = subTotal + taxTotal;
-    const paidVal = amountPaid === "" ? grandTotal : Number(amountPaid) || 0;
-    return { subTotal, taxTotal, grandTotal, paidVal, change: Math.max(0, paidVal - grandTotal) };
-  }, [items, amountPaid]);
+    const paidVal = isTempo
+      ? Math.max(0, Number(amountPaid) || 0)
+      : amountPaid === ""
+      ? grandTotal
+      : Math.max(0, Number(amountPaid) || 0);
+    const remaining = isTempo ? Math.max(0, grandTotal - paidVal) : 0;
+    const shortfall = Math.max(0, grandTotal - paidVal);
+    const overpaid = Math.max(0, paidVal - grandTotal);
+    return {
+      subTotal,
+      discountTotal,
+      taxTotal,
+      grandTotal,
+      paidVal,
+      remaining,
+      shortfall,
+      overpaid,
+      change: isTempo ? 0 : overpaid,
+      itemCount: items.reduce((s, it) => s + Math.max(0, Math.floor(Number(it.qty) || 0)), 0),
+    };
+  }, [items, amountPaid, isTempo]);
 
   const addRow = () => {
     setItems((prev) => [
@@ -127,7 +171,11 @@ export function ManualReceiptClient({
       toast.warning("Isi minimal 1 item nota dengan nama dan qty > 0.");
       return;
     }
-    if (totals.paidVal < totals.grandTotal) {
+    if (isTempo && totals.paidVal > totals.grandTotal) {
+      toast.error("Uang muka (DP) tidak boleh melebihi total nota.");
+      return;
+    }
+    if (!isTempo && totals.paidVal < totals.grandTotal) {
       toast.error("Nominal bayar kurang dari total nota.");
       return;
     }
@@ -150,6 +198,9 @@ export function ManualReceiptClient({
       })),
       p_notes: notes.trim(),
       p_is_manual_receipt: true,
+      p_due_days:
+        isTempo && !customDueDate ? Math.max(0, Math.floor(Number(dueDays) || 7)) : null,
+      p_due_date: isTempo && customDueDate ? customDueDate : null,
     });
 
     if (error || !data) {
@@ -159,203 +210,481 @@ export function ManualReceiptClient({
     }
 
     toast.success(`Nota ${data.invoice_number} berhasil dibuat!`);
-    router.push(`/sales/${data.id}/receipt`);
+    router.push(`/sales/${data.id}/receipt?format=a4`);
   };
 
   return (
-    <form onSubmit={handleSubmit} className="max-w-4xl space-y-5 fade-in">
-      <div className="bg-white rounded-2xl shadow-card p-5 sm:p-6 space-y-4">
-        <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
-          <div className="w-10 h-10 rounded-xl bg-brand-light text-brand flex items-center justify-center">
-            <FilePlus2 className="w-5 h-5" />
-          </div>
-          <div>
-            <h3 className="text-base font-bold text-slate-800">Buat Nota Manual / Cepat</h3>
-            <p className="text-xs text-slate-400">
-              Cabang: <strong>{activeBranchName}</strong>. Bisa memilih barang katalog (otomatis
-              potong stok) atau menulis item jasa/custom.
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Pelanggan</label>
-            <select
-              value={customerId}
-              onChange={(e) => setCustomerId(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"
-            >
-              <option value="">Walk-in Customer</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Metode Pembayaran
-            </label>
-            <select
-              value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"
-            >
-              <option value="cash">Cash</option>
-              <option value="transfer">Transfer</option>
-              <option value="qris">QRIS</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="space-y-3 pt-2">
-          <div className="flex items-center justify-between">
-            <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              Daftar Item Nota
-            </h4>
-            <button
-              type="button"
-              onClick={addRow}
-              className="px-3 py-1.5 rounded-xl bg-brand-light text-brand hover:bg-brand hover:text-white text-xs font-semibold transition inline-flex items-center gap-1"
-            >
-              <Plus className="w-3.5 h-3.5" /> Tambah Baris
-            </button>
-          </div>
-
-          {items.map((it, idx) => (
-            <div
-              key={it.id}
-              className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-slate-500">Item #{idx + 1}</span>
-                {items.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => removeRow(it.id)}
-                    className="text-slate-400 hover:text-red-500"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
+    <form
+      onSubmit={handleSubmit}
+      className="w-full md:h-full md:min-h-0 flex flex-col fade-in"
+    >
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 w-full md:flex-1 md:min-h-0">
+        {/* LEFT COLUMN: HEADER, PELANGGAN & DAFTAR ITEM NOTA (FULL & SCROLLABLE) */}
+        <div className="lg:col-span-7 xl:col-span-8 bg-white rounded-2xl shadow-card flex flex-col md:h-full md:min-h-0">
+          {/* Header & Customer */}
+          <div className="p-4 sm:p-5 border-b border-slate-100 space-y-4 shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-brand-light text-brand flex items-center justify-center shrink-0">
+                  <FilePlus2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-bold text-slate-800">
+                    Buat Nota / Surat Invoice (Tunai & Tempo)
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Cabang: <strong className="text-slate-600">{activeBranchName}</strong> ·
+                    Otomatis terbuka format <strong>Surat / Invoice A4</strong> setelah disimpan.
+                  </p>
+                </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <select
-                  value={it.product_id ?? ""}
-                  onChange={(e) => pickProduct(it.id, e.target.value)}
-                  className="px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+              <button
+                type="button"
+                onClick={addRow}
+                className="px-3.5 py-2 rounded-xl bg-brand-light text-brand-active hover:bg-brand hover:text-white text-xs font-bold transition inline-flex items-center gap-1.5 shrink-0"
+              >
+                <Plus className="w-4 h-4" /> Tambah Baris Item
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                Pelanggan {isTempo ? "(Disarankan pilih pelanggan)" : ""}
+              </label>
+              <select
+                value={customerId}
+                onChange={(e) => setCustomerId(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
+              >
+                <option value="">Walk-in Customer (Umum)</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.code}) {c.phone ? `— ${c.phone}` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Scrollable Item List */}
+          <div className="flex-1 min-h-0 overflow-y-auto max-h-[55vh] md:max-h-none p-4 sm:p-5 space-y-3">
+            {items.map((it, idx) => {
+              const price = Math.max(0, Number(it.unit_price) || 0);
+              const disc = Math.min(price, Math.max(0, Number(it.discount_per_unit) || 0));
+              const qty = Math.max(0, Math.floor(Number(it.qty) || 0));
+              const taxRate = Math.min(100, Math.max(0, Number(it.tax_rate) || 0));
+              const lineBase = (price - disc) * qty;
+              const lineTotal = lineBase + Math.round(lineBase * (taxRate / 100) * 100) / 100;
+
+              return (
+                <div
+                  key={it.id}
+                  className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3"
                 >
-                  <option value="">-- Item Manual / Custom --</option>
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.sku} — {p.name} ({fmtMoney(p.selling_price, currency)})
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  required
-                  placeholder="Nama barang / jasa..."
-                  value={it.name}
-                  onChange={(e) => updateRow(it.id, "name", e.target.value)}
-                  className="px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
-                />
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <label className="text-[10px] font-semibold text-slate-500">
-                  Harga ({currency})
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    readOnly={Boolean(it.product_id)}
-                    value={it.unit_price}
-                    onChange={(e) => updateRow(it.id, "unit_price", e.target.value)}
-                    className="mt-0.5 w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white read-only:bg-slate-100"
-                  />
-                </label>
-                <label className="text-[10px] font-semibold text-slate-500">
-                  Diskon/unit
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={it.discount_per_unit}
-                    onChange={(e) => updateRow(it.id, "discount_per_unit", e.target.value)}
-                    className="mt-0.5 w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
-                  />
-                </label>
-                <label className="text-[10px] font-semibold text-slate-500">
-                  Qty
-                  <input
-                    type="number"
-                    min="1"
-                    value={it.qty}
-                    onChange={(e) => updateRow(it.id, "qty", e.target.value)}
-                    className="mt-0.5 w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white font-bold"
-                  />
-                </label>
-                <label className="text-[10px] font-semibold text-slate-500">
-                  Pajak (%)
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.5"
-                    value={it.tax_rate}
-                    onChange={(e) => updateRow(it.id, "tax_rate", e.target.value)}
-                    className="mt-0.5 w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
-                  />
-                </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-600">
+                      Item #{idx + 1}
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs sm:text-sm font-extrabold text-brand-active">
+                        {fmtMoney(lineTotal, currency)}
+                      </span>
+                      {items.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeRow(it.id)}
+                          className="w-7 h-7 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-500 flex items-center justify-center transition"
+                          title="Hapus baris"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    <label className="text-[11px] font-semibold text-slate-500 block">
+                      Ambil dari Katalog / Manual
+                      <select
+                        value={it.product_id ?? ""}
+                        onChange={(e) => pickProduct(it.id, e.target.value)}
+                        className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm bg-white font-normal text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand/25"
+                      >
+                        <option value="">-- Item Manual / Custom --</option>
+                        {products.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.sku} — {p.name} ({fmtMoney(p.selling_price, currency)})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-[11px] font-semibold text-slate-500 block">
+                      Nama Barang / Jasa *
+                      <input
+                        type="text"
+                        required
+                        placeholder="Ketik nama barang / jasa..."
+                        value={it.name}
+                        onChange={(e) => updateRow(it.id, "name", e.target.value)}
+                        className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm bg-white font-normal text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand/25"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <label className="text-[11px] font-semibold text-slate-500">
+                      Harga ({currency})
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        readOnly={Boolean(it.product_id)}
+                        value={it.unit_price}
+                        onChange={(e) => updateRow(it.id, "unit_price", e.target.value)}
+                        className="mt-1 w-full px-3 py-2 rounded-lg border border-slate-200 text-xs sm:text-sm bg-white font-semibold text-slate-800 read-only:bg-slate-100"
+                      />
+                    </label>
+                    <label className="text-[11px] font-semibold text-slate-500">
+                      Diskon/unit
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={it.discount_per_unit}
+                        onChange={(e) =>
+                          updateRow(it.id, "discount_per_unit", e.target.value)
+                        }
+                        className="mt-1 w-full px-3 py-2 rounded-lg border border-slate-200 text-xs sm:text-sm bg-white text-slate-800"
+                      />
+                    </label>
+                    <label className="text-[11px] font-semibold text-slate-500">
+                      Qty
+                      <input
+                        type="number"
+                        min="1"
+                        value={it.qty}
+                        onChange={(e) => updateRow(it.id, "qty", e.target.value)}
+                        className="mt-1 w-full px-3 py-2 rounded-lg border border-slate-200 text-xs sm:text-sm bg-white font-bold text-slate-800"
+                      />
+                    </label>
+                    <label className="text-[11px] font-semibold text-slate-500">
+                      Pajak (%)
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.5"
+                        value={it.tax_rate}
+                        onChange={(e) => updateRow(it.id, "tax_rate", e.target.value)}
+                        className="mt-1 w-full px-3 py-2 rounded-lg border border-slate-200 text-xs sm:text-sm bg-white text-slate-800"
+                      />
+                    </label>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* RIGHT COLUMN: METODE PEMBAYARAN, TEMPO, RINGKASAN & SUBMIT */}
+        <div className="lg:col-span-5 xl:col-span-4 bg-white rounded-2xl shadow-card p-5 flex flex-col justify-between gap-4 md:h-full md:overflow-y-auto">
+          <div className="space-y-4">
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+                Metode Pembayaran
+              </h4>
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2">
+                {(
+                  [
+                    { id: "cash", label: "Cash", icon: Banknote },
+                    { id: "transfer", label: "Transfer", icon: Building },
+                    { id: "qris", label: "QRIS", icon: QrCode },
+                    { id: "tempo", label: "Tempo", icon: CalendarClock },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setPaymentMethod(m.id);
+                      if (m.id === "tempo") setAmountPaid("0");
+                      else setAmountPaid("");
+                    }}
+                    className={`py-2.5 px-3 rounded-xl border-2 text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                      paymentMethod === m.id
+                        ? "border-brand bg-brand-light/50 text-brand-active"
+                        : "border-slate-200 text-slate-600 hover:border-slate-300"
+                    }`}
+                  >
+                    <m.icon className="w-4 h-4" />
+                    {m.label}
+                  </button>
+                ))}
               </div>
             </div>
-          ))}
-        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-slate-100">
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Catatan</label>
-            <input
-              type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Catatan tambahan..."
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Nominal Bayar ({currency})
-            </label>
-            <input
-              type="number"
-              min="0"
-              step="any"
-              placeholder={String(Math.round(totals.grandTotal))}
-              value={amountPaid}
-              onChange={(e) => setAmountPaid(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-bold"
-            />
-          </div>
-          <div className="p-3 rounded-xl bg-brand-light/50 flex flex-col justify-center">
-            <span className="text-[11px] text-brand-active font-medium">Grand Total</span>
-            <strong className="text-lg font-extrabold text-brand">
-              {fmtMoney(totals.grandTotal, currency)}
-            </strong>
-          </div>
-        </div>
+            {/* Panel Khusus Pembayaran Tempo */}
+            {isTempo && (
+              <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 space-y-3">
+                <div className="flex items-center justify-between gap-2 text-amber-800">
+                  <span className="text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5">
+                    <CalendarClock className="w-4 h-4" /> Jatuh Tempo
+                  </span>
+                  <strong className="text-xs">{formatDate(computedDueDate)}</strong>
+                </div>
 
-        <div className="flex justify-end pt-2">
-          <button
-            type="submit"
-            disabled={saving}
-            className="px-6 py-3 rounded-xl bg-brand hover:bg-brand-dark text-white text-sm font-bold shadow-md shadow-brand/25 transition inline-flex items-center gap-2 disabled:opacity-60"
-          >
-            <Printer className="w-4 h-4" />
-            {saving ? "Menyimpan..." : "Simpan & Buka Nota Thermal"}
-          </button>
+                {!customerId && (
+                  <div className="flex items-start gap-2 text-[11px] text-amber-800 bg-white/80 p-2.5 rounded-xl border border-amber-200">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>
+                      Nota masih atas nama <strong>Walk-in Customer</strong>. Sebaiknya pilih
+                      pelanggan agar piutang & pengingat WA tercatat rapi.
+                    </span>
+                  </div>
+                )}
+
+                <div className="flex gap-1.5">
+                  {["7", "14", "30"].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => {
+                        setDueDays(d);
+                        setCustomDueDate("");
+                      }}
+                      className={`flex-1 py-2 rounded-lg text-xs font-bold transition ${
+                        !customDueDate && dueDays === d
+                          ? "bg-amber-600 text-white"
+                          : "bg-white border border-amber-200 text-amber-800 hover:bg-amber-100"
+                      }`}
+                    >
+                      {d} Hari
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-[10.5px] font-semibold text-amber-900">
+                    Custom Hari
+                    <input
+                      type="number"
+                      min={0}
+                      value={dueDays}
+                      onChange={(e) => {
+                        setDueDays(e.target.value);
+                        setCustomDueDate("");
+                      }}
+                      className="mt-1 w-full px-3 py-2 rounded-xl border border-amber-200 bg-white text-xs font-bold"
+                    />
+                  </label>
+                  <label className="text-[10.5px] font-semibold text-amber-900">
+                    Pilih Tanggal
+                    <input
+                      type="date"
+                      value={customDueDate}
+                      onChange={(e) => setCustomDueDate(e.target.value)}
+                      className="mt-1 w-full px-2.5 py-2 rounded-xl border border-amber-200 bg-white text-xs"
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {/* Nominal Bayar / DP (font besar + kalkulasi live kekurangan/kembalian) */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-slate-700">
+                  {isTempo ? "Uang Muka / DP" : "Nominal Bayar"}
+                </label>
+                <div className="flex gap-1.5">
+                  {isTempo ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setAmountPaid("0")}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700"
+                      >
+                        DP 0
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAmountPaid(String(Math.round(totals.grandTotal / 2)))
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700"
+                      >
+                        50%
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAmountPaid(String(Math.round(totals.grandTotal)))
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-brand-light hover:bg-brand text-[11px] font-bold text-brand-active hover:text-white transition"
+                    >
+                      Uang Pas
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="relative">
+                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-base font-extrabold text-slate-400 pointer-events-none">
+                  {currency}
+                </span>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  placeholder={isTempo ? "0" : String(Math.round(totals.grandTotal))}
+                  value={amountPaid}
+                  onChange={(e) => setAmountPaid(e.target.value)}
+                  className={`w-full pl-12 pr-4 py-3 rounded-xl border-2 text-2xl sm:text-3xl font-extrabold tracking-tight focus:outline-none focus:ring-2 transition ${
+                    totals.shortfall > 0 && !isTempo
+                      ? "border-red-300 bg-red-50/40 text-red-700 focus:ring-red-200"
+                      : totals.overpaid > 0 && isTempo
+                      ? "border-red-300 bg-red-50/40 text-red-700 focus:ring-red-200"
+                      : "border-slate-200 bg-white text-slate-900 focus:ring-brand/25 focus:border-brand"
+                  }`}
+                />
+              </div>
+
+              {/* Kalkulasi Live Kekurangan / Sisa / Kembalian */}
+              {totals.grandTotal > 0 && (
+                <>
+                  {totals.shortfall > 0 ? (
+                    <div
+                      className={`p-3 rounded-xl border flex flex-col gap-1.5 ${
+                        isTempo
+                          ? "bg-amber-50 border-amber-200 text-amber-800"
+                          : "bg-red-50 border-red-200 text-red-700"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider">
+                          {isTempo ? "Sisa Tagihan (Tempo)" : "Kurang Bayar"}
+                        </span>
+                        <span className="text-lg sm:text-xl font-extrabold">
+                          {fmtMoney(totals.shortfall, currency)}
+                        </span>
+                      </div>
+                      {!isTempo && (
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span>Ubah ke Tempo jika dibayar sebagian/nanti.</span>
+                          <button
+                            type="button"
+                            onClick={() => setPaymentMethod("tempo")}
+                            className="font-bold underline hover:opacity-80 shrink-0"
+                          >
+                            Pakai Tempo →
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : totals.overpaid > 0 ? (
+                    isTempo ? (
+                      <div className="p-3 rounded-xl border bg-red-50 border-red-200 text-red-700 flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider">
+                          DP Melebihi Total
+                        </span>
+                        <span className="text-lg font-extrabold">
+                          +{fmtMoney(totals.overpaid, currency)}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="p-3 rounded-xl border bg-emerald-50 border-emerald-200 text-emerald-700 flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider">
+                          Kembalian
+                        </span>
+                        <span className="text-lg sm:text-xl font-extrabold">
+                          {fmtMoney(totals.overpaid, currency)}
+                        </span>
+                      </div>
+                    )
+                  ) : (
+                    <div className="p-3 rounded-xl border bg-emerald-50 border-emerald-200 text-emerald-700 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider">
+                        Status Pembayaran
+                      </span>
+                      <span className="text-sm font-extrabold">Lunas (Uang Pas)</span>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            {/* Catatan */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                Catatan / Syarat Surat
+              </label>
+              <textarea
+                rows={3}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Contoh: Pembayaran transfer sebelum tanggal jatuh tempo..."
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand/25"
+              />
+            </div>
+          </div>
+
+          {/* Ringkasan Keuangan & Tombol Simpan */}
+          <div className="space-y-3 pt-4 border-t border-slate-100">
+            <div className="space-y-1.5 text-xs">
+              <div className="flex justify-between text-slate-500">
+                <span>Subtotal ({totals.itemCount} qty)</span>
+                <span className="font-semibold text-slate-700">
+                  {fmtMoney(totals.subTotal, currency)}
+                </span>
+              </div>
+              {totals.discountTotal > 0 && (
+                <div className="flex justify-between text-emerald-600">
+                  <span>Total Diskon</span>
+                  <span className="font-semibold">
+                    -{fmtMoney(totals.discountTotal, currency)}
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-between text-slate-500">
+                <span>Pajak</span>
+                <span className="font-semibold text-slate-700">
+                  {fmtMoney(totals.taxTotal, currency)}
+                </span>
+              </div>
+              {!isTempo && totals.change > 0 && (
+                <div className="flex justify-between text-emerald-700 font-bold">
+                  <span>Kembalian</span>
+                  <span>{fmtMoney(totals.change, currency)}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="p-4 rounded-2xl bg-brand-light/70 border border-brand/20">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-brand-active block">
+                {isTempo ? "Sisa Tagihan Tempo" : "Grand Total"}
+              </span>
+              <div className="text-2xl sm:text-3xl font-extrabold text-brand-active tracking-tight mt-0.5">
+                {fmtMoney(isTempo ? totals.remaining : totals.grandTotal, currency)}
+              </div>
+              {isTempo && (
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Total Invoice: {fmtMoney(totals.grandTotal, currency)} · DP:{" "}
+                  {fmtMoney(totals.paidVal, currency)}
+                </p>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="w-full py-3.5 rounded-xl bg-brand hover:bg-brand-dark text-white text-sm font-bold shadow-md shadow-brand/25 transition inline-flex items-center justify-center gap-2 disabled:opacity-60"
+            >
+              <Printer className="w-4 h-4" />
+              {saving ? "Menyimpan..." : "Simpan & Buka Surat Invoice A4"}
+            </button>
+          </div>
         </div>
       </div>
     </form>

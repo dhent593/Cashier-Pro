@@ -50,6 +50,13 @@ export const PAYMENT_LABELS: Record<string, string> = {
   cash: "Cash",
   transfer: "Transfer",
   qris: "QRIS",
+  tempo: "Tempo",
+};
+
+export const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  paid: "Lunas",
+  partial: "DP / Sebagian",
+  unpaid: "Belum Lunas",
 };
 
 export const MOVEMENT_LABELS: Record<string, string> = {

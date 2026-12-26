@@ -9,6 +9,7 @@ export interface NavItem {
     | "inventory"
     | "inventory-new"
     | "sales"
+    | "receivables"
     | "receipts-new"
     | "customers"
     | "purchase-orders"
@@ -26,6 +27,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Manajemen Barang", href: "/inventory", icon: "inventory", roles: ["owner", "admin", "kasir", "gudang"], group: 2 },
   { label: "Input Barang", href: "/inventory/new", icon: "inventory-new", roles: ["owner", "admin", "gudang"], group: 2 },
   { label: "Penjualan", href: "/sales", icon: "sales", roles: ["owner", "admin", "kasir"], group: 3 },
+  { label: "Pelunasan Nota", href: "/receivables", icon: "receivables", roles: ["owner", "admin", "kasir"], group: 3 },
   { label: "Buat Nota", href: "/receipts/new", icon: "receipts-new", roles: ["owner", "admin", "kasir"], group: 3 },
   { label: "Pelanggan", href: "/customers", icon: "customers", roles: ["owner", "admin", "kasir"], group: 3 },
   { label: "Purchase Orders", href: "/purchase-orders", icon: "purchase-orders", roles: ["owner", "admin", "gudang"], group: 4 },
@@ -41,6 +43,7 @@ export const PAGE_TITLES: Record<string, string> = {
   "/inventory": "Manajemen Barang",
   "/inventory/new": "Input Barang Baru",
   "/sales": "Riwayat Penjualan",
+  "/receivables": "Pelunasan Nota",
   "/receipts/new": "Buat Nota",
   "/customers": "Pelanggan",
   "/purchase-orders": "Purchase Orders",
@@ -56,6 +59,7 @@ export const TAB_TITLES: Record<string, string> = {
   "/inventory": "Manajemen Barang",
   "/inventory/new": "Input Barang",
   "/sales": "Penjualan",
+  "/receivables": "Pelunasan Nota",
   "/receipts/new": "Buat Nota",
   "/customers": "Pelanggan",
   "/purchase-orders": "Purchase Orders",

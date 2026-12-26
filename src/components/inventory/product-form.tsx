@@ -3,9 +3,16 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, PackagePlus, Upload } from "lucide-react";
+import {
+  ArrowLeft,
+  ImagePlus,
+  PackagePlus,
+  Trash2,
+  TrendingUp,
+} from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
+import { fmtMoney } from "@/lib/format";
 import type { Branch, Category, CurrencySymbol } from "@/types/database";
 
 interface ProductFormProps {
@@ -37,6 +44,14 @@ export function ProductForm({
   const [initialStock, setInitialStock] = useState("0");
   const [branchId, setBranchId] = useState(activeBranchId ?? branches[0]?.id ?? "");
   const [imageUrl, setImageUrl] = useState("");
+
+  const costNum = Math.max(0, Number(costPrice) || 0);
+  const sellNum = Math.max(0, Number(sellingPrice) || 0);
+  const stockNum = Math.max(0, Math.floor(Number(initialStock) || 0));
+  const unitProfit = sellNum - costNum;
+  const marginPct = sellNum > 0 ? (unitProfit / sellNum) * 100 : 0;
+  const totalCostVal = costNum * stockNum;
+  const totalSellVal = sellNum * stockNum;
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -101,8 +116,8 @@ export function ProductForm({
           name: name.trim(),
           category_id: finalCategoryId,
           unit: unit.trim() || "pcs",
-          cost_price: Math.max(0, Number(costPrice) || 0),
-          selling_price: Math.max(0, Number(sellingPrice) || 0),
+          cost_price: costNum,
+          selling_price: sellNum,
           min_stock: Math.max(0, Math.floor(Number(minStock) || 0)),
           image_url: imageUrl.trim() || null,
           is_active: true,
@@ -116,9 +131,7 @@ export function ProductForm({
         return;
       }
 
-      // Inisialisasi stok awal di cabang terpilih melalui RPC adjust_branch_stock
-      // (aman terhadap RLS stock_movements & sekaligus mencatat audit trail awal).
-      const stockNum = Math.max(0, Math.floor(Number(initialStock) || 0));
+      // Inisialisasi stok awal melalui RPC adjust_branch_stock agar aman terhadap RLS
       const targetBranchId = branchId || activeBranchId;
       if (targetBranchId) {
         if (stockNum > 0) {
@@ -129,7 +142,9 @@ export function ProductForm({
             p_note: "Stok awal input barang baru",
           });
           if (stockErr) {
-            toast.warning("Barang tersimpan, tetapi gagal mencatat stok awal: " + stockErr.message);
+            toast.warning(
+              "Barang tersimpan, tetapi gagal mencatat stok awal: " + stockErr.message
+            );
           }
         } else {
           await supabase.from("branch_stocks").upsert({
@@ -150,8 +165,11 @@ export function ProductForm({
   };
 
   return (
-    <div className="max-w-3xl space-y-5 fade-in">
-      <div className="flex items-center justify-between gap-3">
+    <form
+      onSubmit={handleSubmit}
+      className="w-full md:h-full md:min-h-0 flex flex-col gap-4 fade-in"
+    >
+      <div className="flex items-center justify-between gap-3 shrink-0">
         <Link
           href="/inventory"
           className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-brand transition"
@@ -160,213 +178,289 @@ export function ProductForm({
         </Link>
       </div>
 
-      <form
-        onSubmit={handleSubmit}
-        className="bg-white rounded-2xl shadow-card p-6 sm:p-7 space-y-5"
-      >
-        <div className="flex items-center gap-3 pb-4 border-b border-slate-100">
-          <div className="w-10 h-10 rounded-xl bg-brand-light text-brand flex items-center justify-center">
-            <PackagePlus className="w-5 h-5" />
-          </div>
-          <div>
-            <h3 className="text-base font-bold text-slate-800">Input Barang Baru</h3>
-            <p className="text-xs text-slate-400">
-              Tambahkan master barang dan stok awal untuk cabang terpilih.
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-              SKU / Kode Barang *
-            </label>
-            <input
-              type="text"
-              required
-              value={sku}
-              onChange={(e) => setSku(e.target.value)}
-              placeholder="Contoh: SKU-001"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
-            />
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 w-full md:flex-1 md:min-h-0">
+        {/* LEFT COLUMN: FORM INFORMASI UTAMA BARANG */}
+        <div className="lg:col-span-7 xl:col-span-8 bg-white rounded-2xl shadow-card p-5 sm:p-6 lg:p-7 space-y-5 md:h-full md:overflow-y-auto">
+          <div className="flex items-center gap-3 pb-4 border-b border-slate-100">
+            <div className="w-10 h-10 rounded-xl bg-brand-light text-brand flex items-center justify-center shrink-0">
+              <PackagePlus className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-800">Input Barang Baru</h3>
+              <p className="text-xs text-slate-400">
+                Tambahkan master barang dan stok awal untuk cabang terpilih.
+              </p>
+            </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-              Satuan *
-            </label>
-            <input
-              type="text"
-              required
-              value={unit}
-              onChange={(e) => setUnit(e.target.value)}
-              placeholder="pcs / box / kg / set"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
-            />
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-            Nama Barang *
-          </label>
-          <input
-            type="text"
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Contoh: Linen Batik Premium"
-            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
-          />
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-              Kategori
-            </label>
-            <select
-              value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
-            >
-              <option value="">-- Tanpa Kategori --</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-              Atau Buat Kategori Baru
-            </label>
-            <input
-              type="text"
-              value={newCategoryName}
-              onChange={(e) => setNewCategoryName(e.target.value)}
-              placeholder="Kosongkan jika pilih dari daftar"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-              Harga Modal ({currency}) *
-            </label>
-            <input
-              type="number"
-              required
-              min="0"
-              step="any"
-              value={costPrice}
-              onChange={(e) => setCostPrice(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-              Harga Jual ({currency}) *
-            </label>
-            <input
-              type="number"
-              required
-              min="0"
-              step="any"
-              value={sellingPrice}
-              onChange={(e) => setSellingPrice(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-              Batas Stok Minimum *
-            </label>
-            <input
-              type="number"
-              required
-              min="0"
-              value={minStock}
-              onChange={(e) => setMinStock(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-100">
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-              Cabang Penempatan Stok Awal
-            </label>
-            <select
-              value={branchId}
-              onChange={(e) => setBranchId(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/25"
-            >
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-              Stok Awal di Cabang Ini
-            </label>
-            <input
-              type="number"
-              min="0"
-              value={initialStock}
-              onChange={(e) => setInitialStock(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-brand/25"
-            />
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-            Foto Produk (opsional)
-          </label>
-          <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
-            <label className="px-4 py-2 rounded-xl border border-dashed border-slate-300 hover:border-brand text-xs font-semibold text-slate-600 hover:text-brand cursor-pointer inline-flex items-center gap-2 transition">
-              <Upload className="w-3.5 h-3.5" />
-              {uploading ? "Mengunggah..." : "Pilih Gambar (maks 2MB)"}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                SKU / Kode Barang *
+              </label>
               <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                className="hidden"
-                onChange={handleImageUpload}
-                disabled={uploading}
+                type="text"
+                required
+                value={sku}
+                onChange={(e) => setSku(e.target.value)}
+                placeholder="Contoh: SKU-001"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                Satuan *
+              </label>
+              <input
+                type="text"
+                required
+                value={unit}
+                onChange={(e) => setUnit(e.target.value)}
+                placeholder="pcs / box / kg / set"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+              Nama Barang *
             </label>
-            {imageUrl && (
-              <span className="text-xs text-emerald-600 font-medium truncate max-w-xs">
-                Gambar siap digunakan
-              </span>
-            )}
+            <input
+              type="text"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Contoh: Linen Batik Premium"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                Kategori
+              </label>
+              <select
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
+              >
+                <option value="">-- Tanpa Kategori --</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                Atau Buat Kategori Baru
+              </label>
+              <input
+                type="text"
+                value={newCategoryName}
+                onChange={(e) => setNewCategoryName(e.target.value)}
+                placeholder="Kosongkan jika pilih dari daftar"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                Harga Modal ({currency}) *
+              </label>
+              <input
+                type="number"
+                required
+                min="0"
+                step="any"
+                value={costPrice}
+                onChange={(e) => setCostPrice(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                Harga Jual ({currency}) *
+              </label>
+              <input
+                type="number"
+                required
+                min="0"
+                step="any"
+                value={sellingPrice}
+                onChange={(e) => setSellingPrice(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-bold text-brand-active focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                Batas Stok Minimum *
+              </label>
+              <input
+                type="number"
+                required
+                min="0"
+                value={minStock}
+                onChange={(e) => setMinStock(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-100">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                Cabang Penempatan Stok Awal
+              </label>
+              <select
+                value={branchId}
+                onChange={(e) => setBranchId(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/25"
+              >
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                Stok Awal di Cabang Ini
+              </label>
+              <input
+                type="number"
+                min="0"
+                value={initialStock}
+                onChange={(e) => setInitialStock(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-extrabold focus:outline-none focus:ring-2 focus:ring-brand/25"
+              />
+            </div>
           </div>
         </div>
 
-        <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
-          <Link
-            href="/inventory"
-            className="px-4 py-2.5 rounded-xl text-sm font-medium bg-slate-100 hover:bg-slate-200 text-slate-700"
-          >
-            Batal
-          </Link>
-          <button
-            type="submit"
-            disabled={saving || uploading}
-            className="px-6 py-2.5 rounded-xl text-sm font-semibold bg-brand hover:bg-brand-dark text-white shadow-sm transition disabled:opacity-60"
-          >
-            {saving ? "Menyimpan..." : "Simpan Barang"}
-          </button>
+        {/* RIGHT COLUMN: FOTO PRODUK, RINGKASAN MARGIN & AKSI */}
+        <div className="lg:col-span-5 xl:col-span-4 bg-white rounded-2xl shadow-card p-5 sm:p-6 flex flex-col justify-between gap-5 md:h-full md:overflow-y-auto">
+          <div className="space-y-5">
+            {/* Foto Produk */}
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">
+                Foto Produk (Opsional)
+              </h4>
+
+              {imageUrl ? (
+                <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 aspect-[4/3] flex items-center justify-center">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={imageUrl}
+                    alt="Preview produk"
+                    className="w-full h-full object-contain"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setImageUrl("")}
+                    className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-white/90 hover:bg-red-50 text-slate-500 hover:text-red-600 shadow flex items-center justify-center transition"
+                    title="Hapus gambar"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : (
+                <label className="w-full aspect-[4/3] max-h-56 rounded-2xl border-2 border-dashed border-slate-200 hover:border-brand bg-slate-50/70 hover:bg-brand-light/20 cursor-pointer flex flex-col items-center justify-center gap-2 p-4 text-center transition">
+                  <div className="w-11 h-11 rounded-full bg-brand-light text-brand flex items-center justify-center">
+                    <ImagePlus className="w-5 h-5" />
+                  </div>
+                  <div className="text-xs font-semibold text-slate-700">
+                    {uploading ? "Mengunggah gambar..." : "Klik untuk pilih foto produk"}
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Format JPG, PNG, atau WebP (maks. 2 MB)
+                  </p>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    onChange={handleImageUpload}
+                    disabled={uploading}
+                  />
+                </label>
+              )}
+            </div>
+
+            {/* Estimasi Margin & Nilai Stok Awal (Live) */}
+            <div className="rounded-2xl bg-brand-light/50 border border-brand/15 p-4 space-y-3">
+              <div className="flex items-center gap-2 text-brand-active">
+                <TrendingUp className="w-4 h-4" />
+                <span className="text-xs font-bold uppercase tracking-wider">
+                  Estimasi Margin & Stok
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="bg-white rounded-xl p-3 border border-slate-100">
+                  <span className="text-[10.5px] text-slate-400 block">
+                    Untung / {unit || "unit"}
+                  </span>
+                  <strong
+                    className={`text-sm font-extrabold ${
+                      unitProfit < 0 ? "text-red-600" : "text-emerald-700"
+                    }`}
+                  >
+                    {fmtMoney(unitProfit, currency)}
+                  </strong>
+                </div>
+                <div className="bg-white rounded-xl p-3 border border-slate-100">
+                  <span className="text-[10.5px] text-slate-400 block">Margin Laba</span>
+                  <strong
+                    className={`text-sm font-extrabold ${
+                      marginPct < 0 ? "text-red-600" : "text-brand-active"
+                    }`}
+                  >
+                    {marginPct.toFixed(1)}%
+                  </strong>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 text-xs pt-2 border-t border-brand/15">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Total Modal Stok Awal</span>
+                  <strong className="text-slate-700">
+                    {fmtMoney(totalCostVal, currency)}
+                  </strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Potensi Omzet Stok Awal</span>
+                  <strong className="text-brand-active">
+                    {fmtMoney(totalSellVal, currency)}
+                  </strong>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row gap-2.5 pt-4 border-t border-slate-100">
+            <Link
+              href="/inventory"
+              className="xl:w-32 py-3 rounded-xl text-sm font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 text-center transition"
+            >
+              Batal
+            </Link>
+            <button
+              type="submit"
+              disabled={saving || uploading}
+              className="flex-1 py-3 rounded-xl text-sm font-bold bg-brand hover:bg-brand-dark text-white shadow-md shadow-brand/25 transition disabled:opacity-60"
+            >
+              {saving ? "Menyimpan..." : "Simpan Barang"}
+            </button>
+          </div>
         </div>
-      </form>
-    </div>
+      </div>
+    </form>
   );
 }

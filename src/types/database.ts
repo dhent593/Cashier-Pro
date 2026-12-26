@@ -1,8 +1,11 @@
 export type UserRole = "owner" | "admin" | "kasir" | "gudang";
-export type PaymentMethod = "cash" | "transfer" | "qris";
+export type PaymentMethod = "cash" | "transfer" | "qris" | "tempo";
+export type SettlementMethod = "cash" | "transfer" | "qris";
+export type PaymentStatus = "paid" | "partial" | "unpaid";
 export type OrderStatus = "completed" | "void";
 export type POStatus = "pending" | "received" | "cancelled";
 export type PaperSize = "58mm" | "80mm";
+export type ReceiptFormat = "58mm" | "80mm" | "a4";
 export type CurrencySymbol = "Rp" | "₹" | "$";
 export type StockMovementType =
   | "initial"
@@ -32,6 +35,7 @@ export interface StoreSettings {
   default_tax_rate: number;
   default_paper_size: PaperSize;
   receipt_footer: string;
+  bank_info?: string;
   logo_url: string | null;
   updated_at: string;
 }
@@ -115,6 +119,10 @@ export interface SalesOrder {
   cashier_id: string | null;
   cashier_name_snapshot: string;
   payment_method: PaymentMethod;
+  payment_status?: PaymentStatus;
+  due_days?: number | null;
+  due_date?: string | null;
+  paid_at?: string | null;
   sub_total: number;
   discount_total: number;
   tax_total: number;
@@ -130,6 +138,19 @@ export interface SalesOrder {
   notes: string;
   created_at: string;
   branches?: Pick<Branch, "id" | "code" | "name" | "address" | "phone"> | null;
+  customers?: Pick<Customer, "id" | "code" | "name" | "phone" | "email" | "address"> | null;
+}
+
+export interface OrderPayment {
+  id: string;
+  order_id: string;
+  branch_id: string;
+  amount: number;
+  payment_method: SettlementMethod;
+  note: string;
+  received_by: string | null;
+  received_by_name: string;
+  paid_at: string;
 }
 
 export interface SalesOrderItem {

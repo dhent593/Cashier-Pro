@@ -9,6 +9,7 @@ import {
   LineChart as LineChartIcon,
   PiggyBank,
   ShoppingBag,
+  Wallet,
 } from "lucide-react";
 import {
   Bar,
@@ -35,7 +36,8 @@ interface DashboardOrderRow {
   total_profit: number;
 }
 
-interface TopProductRow {
+interface OrderItemRow {
+  created_at: string;
   name: string;
   qty: number;
 }
@@ -50,8 +52,9 @@ interface LowStockRow {
 
 interface DashboardClientProps {
   orders: DashboardOrderRow[];
-  topProducts: TopProductRow[];
+  orderItems: OrderItemRow[];
   lowStocks: LowStockRow[];
+  receivableSummary?: { count: number; totalRemaining: number; overdueCount: number };
   activeBranchName: string;
   currency: CurrencySymbol;
   role: UserRole;
@@ -61,19 +64,34 @@ const PIE_COLORS = ["#5b8fb9", "#7fb0d6", "#3a678c", "#9ec5e3", "#6fa2b8"];
 
 export function DashboardClient({
   orders,
-  topProducts,
+  orderItems,
   lowStocks,
+  receivableSummary,
   activeBranchName,
   currency,
   role,
 }: DashboardClientProps) {
-  const [rangeDays, setRangeDays] = useState<7 | 30 | 90>(30);
+  const [rangeDays, setRangeDays] = useState<7 | 30 | 90>(7);
   const [chartType, setChartType] = useState<"bar" | "line">("bar");
 
-  const filteredOrders = useMemo(() => {
-    const cutoff = Date.now() - rangeDays * 86400000;
-    return orders.filter((o) => new Date(o.created_at).getTime() >= cutoff);
-  }, [orders, rangeDays]);
+  const cutoffMs = useMemo(() => Date.now() - rangeDays * 86400000, [rangeDays]);
+
+  const filteredOrders = useMemo(
+    () => orders.filter((o) => new Date(o.created_at).getTime() >= cutoffMs),
+    [orders, cutoffMs]
+  );
+
+  const topProducts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const it of orderItems) {
+      if (new Date(it.created_at).getTime() < cutoffMs) continue;
+      map.set(it.name, (map.get(it.name) ?? 0) + it.qty);
+    }
+    return Array.from(map.entries())
+      .map(([name, qty]) => ({ name, qty }))
+      .sort((a, b) => b.qty - a.qty)
+      .slice(0, 5);
+  }, [orderItems, cutoffMs]);
 
   const kpis = useMemo(() => {
     const totalSales = filteredOrders.reduce((s, o) => s + Number(o.grand_total || 0), 0);
@@ -83,31 +101,79 @@ export function DashboardClient({
     return { totalSales, totalProfit, count, aov };
   }, [filteredOrders]);
 
+  // Buat timeline penuh agar transisi 7 / 30 / 90 hari terlihat jelas dan proporsional
   const trendData = useMemo(() => {
-    const grouped = new Map<string, { sortKey: string; label: string; sales: number; count: number }>();
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    if (rangeDays === 90) {
+      // 12 bucket mingguan (tiap 7–8 hari) agar sumbu X tetap rapi
+      const buckets: { start: number; end: number; label: string; sales: number; count: number }[] = [];
+      for (let i = 11; i >= 0; i--) {
+        const end = new Date(today.getTime() - i * 7 * 86400000);
+        const start = new Date(end.getTime() - 6 * 86400000);
+        buckets.push({
+          start: start.getTime(),
+          end: end.getTime() + 86399999,
+          label: end.toLocaleDateString("id-ID", { day: "2-digit", month: "short" }),
+          sales: 0,
+          count: 0,
+        });
+      }
+      for (const o of filteredOrders) {
+        const t = new Date(o.created_at).getTime();
+        const b = buckets.find((x) => t >= x.start && t <= x.end);
+        if (b) {
+          b.sales += Number(o.grand_total || 0);
+          b.count += 1;
+        }
+      }
+      return buckets.map((b) => ({
+        label: b.label,
+        sales: Math.round(b.sales),
+        aov: Math.round(b.count > 0 ? b.sales / b.count : 0),
+      }));
+    }
+
+    // Harian untuk 7 Hari dan 30 Hari
+    const dayMap = new Map<string, { label: string; sales: number; count: number }>();
+    for (let i = rangeDays - 1; i >= 0; i--) {
+      const d = new Date(today.getTime() - i * 86400000);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+        d.getDate()
+      ).padStart(2, "0")}`;
+      dayMap.set(key, {
+        label: d.toLocaleDateString("id-ID", { day: "2-digit", month: "short" }),
+        sales: 0,
+        count: 0,
+      });
+    }
+
     for (const o of filteredOrders) {
       const d = new Date(o.created_at);
-      const sortKey = d.toISOString().slice(0, 10);
-      const label = d.toLocaleDateString("id-ID", { day: "2-digit", month: "short" });
-      const prev = grouped.get(sortKey) ?? { sortKey, label, sales: 0, count: 0 };
-      prev.sales += Number(o.grand_total || 0);
-      prev.count += 1;
-      grouped.set(sortKey, prev);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+        d.getDate()
+      ).padStart(2, "0")}`;
+      const entry = dayMap.get(key);
+      if (entry) {
+        entry.sales += Number(o.grand_total || 0);
+        entry.count += 1;
+      }
     }
-    return Array.from(grouped.values())
-      .sort((a, b) => a.sortKey.localeCompare(b.sortKey))
-      .map((g) => ({
-        label: g.label,
-        sales: Math.round(g.sales),
-        aov: Math.round(g.count > 0 ? g.sales / g.count : 0),
-      }));
-  }, [filteredOrders]);
+
+    return Array.from(dayMap.values()).map((g) => ({
+      label: g.label,
+      sales: Math.round(g.sales),
+      aov: Math.round(g.count > 0 ? g.sales / g.count : 0),
+    }));
+  }, [filteredOrders, rangeDays]);
 
   const canSeeSales = ["owner", "admin", "kasir"].includes(role);
+  const rangeIndex = rangeDays === 7 ? 0 : rangeDays === 30 ? 1 : 2;
 
   return (
     <div className="space-y-6 fade-in">
-      {/* Header Range Selector */}
+      {/* Header Range Selector dengan sliding pill */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <p className="text-xs font-medium text-slate-500">
@@ -116,15 +182,19 @@ export function DashboardClient({
           </p>
         </div>
         {canSeeSales && (
-          <div className="inline-flex rounded-xl bg-white shadow-sm border border-slate-100 p-1 w-fit">
+          <div className="relative inline-grid grid-cols-3 rounded-xl bg-white shadow-sm border border-slate-100 p-1 w-fit">
+            <span
+              className="absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/3)] rounded-lg bg-brand shadow-sm transition-transform duration-300 ease-out"
+              style={{ transform: `translateX(${rangeIndex * 100}%)` }}
+            />
             {([7, 30, 90] as const).map((d) => (
               <button
                 key={d}
                 type="button"
                 onClick={() => setRangeDays(d)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                className={`relative z-10 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors duration-200 whitespace-nowrap ${
                   rangeDays === d
-                    ? "bg-brand text-white"
+                    ? "text-white"
                     : "text-slate-500 hover:text-slate-700"
                 }`}
               >
@@ -135,9 +205,12 @@ export function DashboardClient({
         )}
       </div>
 
-      {/* KPI Grid */}
+      {/* KPI Grid (re-animate halus saat ganti rentang waktu) */}
       {canSeeSales && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+        <div
+          key={`kpi-${rangeDays}`}
+          className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 fade-in"
+        >
           <KpiCard
             label="Penjualan"
             value={fmtCompact(kpis.totalSales, currency)}
@@ -148,7 +221,7 @@ export function DashboardClient({
           <KpiCard
             label="Jumlah Order"
             value={`#${kpis.count}`}
-            subLabel="Transaksi selesai"
+            subLabel={`Transaksi selesai (${rangeDays} hari)`}
             icon={Hash}
           />
           <KpiCard
@@ -205,29 +278,68 @@ export function DashboardClient({
             </div>
 
             <div className="h-[280px] sm:h-[300px] w-full">
-              {trendData.length ? (
-                <ResponsiveContainer width="100%" height="100%">
+              {filteredOrders.length ? (
+                <ResponsiveContainer
+                  key={`trend-${rangeDays}-${chartType}`}
+                  width="100%"
+                  height="100%"
+                >
                   {chartType === "bar" ? (
-                    <BarChart data={trendData}>
+                    <BarChart data={trendData} barGap={4}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#64748b" }} />
-                      <YAxis tick={{ fontSize: 10, fill: "#64748b" }} />
+                      <XAxis
+                        dataKey="label"
+                        tick={{ fontSize: 10.5, fill: "#64748b" }}
+                        interval={rangeDays === 30 ? 3 : 0}
+                      />
+                      <YAxis tick={{ fontSize: 10, fill: "#64748b" }} width={58} />
                       <Tooltip
                         formatter={(val: number) => fmtMoney(val, currency)}
-                        contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }}
+                        contentStyle={{
+                          borderRadius: 12,
+                          border: "1px solid #e2e8f0",
+                          fontSize: 12,
+                        }}
                       />
                       <Legend wrapperStyle={{ fontSize: 11 }} />
-                      <Bar dataKey="sales" name="Penjualan" fill="#5b8fb9" radius={[6, 6, 0, 0]} />
-                      <Bar dataKey="aov" name="AOV" fill="#9bc2df" radius={[6, 6, 0, 0]} />
+                      <Bar
+                        dataKey="sales"
+                        name="Penjualan"
+                        fill="#5b8fb9"
+                        radius={[6, 6, 0, 0]}
+                        maxBarSize={36}
+                        isAnimationActive
+                        animationDuration={650}
+                        animationEasing="ease-out"
+                      />
+                      <Bar
+                        dataKey="aov"
+                        name="AOV"
+                        fill="#9bc2df"
+                        radius={[6, 6, 0, 0]}
+                        maxBarSize={36}
+                        isAnimationActive
+                        animationBegin={120}
+                        animationDuration={650}
+                        animationEasing="ease-out"
+                      />
                     </BarChart>
                   ) : (
                     <LineChart data={trendData}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#64748b" }} />
-                      <YAxis tick={{ fontSize: 10, fill: "#64748b" }} />
+                      <XAxis
+                        dataKey="label"
+                        tick={{ fontSize: 10.5, fill: "#64748b" }}
+                        interval={rangeDays === 30 ? 3 : 0}
+                      />
+                      <YAxis tick={{ fontSize: 10, fill: "#64748b" }} width={58} />
                       <Tooltip
                         formatter={(val: number) => fmtMoney(val, currency)}
-                        contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }}
+                        contentStyle={{
+                          borderRadius: 12,
+                          border: "1px solid #e2e8f0",
+                          fontSize: 12,
+                        }}
                       />
                       <Legend wrapperStyle={{ fontSize: 11 }} />
                       <Line
@@ -236,7 +348,11 @@ export function DashboardClient({
                         name="Penjualan"
                         stroke="#5b8fb9"
                         strokeWidth={2.5}
-                        dot={{ r: 3 }}
+                        dot={{ r: rangeDays === 30 ? 2 : 3.5 }}
+                        activeDot={{ r: 5 }}
+                        isAnimationActive
+                        animationDuration={700}
+                        animationEasing="ease-out"
                       />
                       <Line
                         type="monotone"
@@ -244,7 +360,12 @@ export function DashboardClient({
                         name="AOV"
                         stroke="#8ab6d6"
                         strokeWidth={2.5}
-                        dot={{ r: 3 }}
+                        dot={{ r: rangeDays === 30 ? 2 : 3.5 }}
+                        activeDot={{ r: 5 }}
+                        isAnimationActive
+                        animationBegin={140}
+                        animationDuration={700}
+                        animationEasing="ease-out"
                       />
                     </LineChart>
                   )}
@@ -259,11 +380,11 @@ export function DashboardClient({
 
           <div className="lg:col-span-5 bg-white rounded-2xl shadow-card p-5 sm:p-6 flex flex-col">
             <h3 className="text-sm sm:text-base font-bold text-slate-800 text-center mb-4">
-              Top 5 Produk Terjual
+              Top 5 Produk Terjual ({rangeDays} Hari)
             </h3>
             <div className="h-[280px] sm:h-[300px] w-full flex-1">
               {topProducts.length ? (
-                <ResponsiveContainer width="100%" height="100%">
+                <ResponsiveContainer key={`pie-${rangeDays}`} width="100%" height="100%">
                   <PieChart>
                     <Pie
                       data={topProducts}
@@ -272,6 +393,9 @@ export function DashboardClient({
                       innerRadius="48%"
                       outerRadius="78%"
                       paddingAngle={2}
+                      isAnimationActive
+                      animationDuration={700}
+                      animationEasing="ease-out"
                     >
                       {topProducts.map((_, idx) => (
                         <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
@@ -279,19 +403,58 @@ export function DashboardClient({
                     </Pie>
                     <Tooltip
                       formatter={(val: number) => `${val} pcs`}
-                      contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }}
+                      contentStyle={{
+                        borderRadius: 12,
+                        border: "1px solid #e2e8f0",
+                        fontSize: 12,
+                      }}
                     />
                     <Legend wrapperStyle={{ fontSize: 11 }} />
                   </PieChart>
                 </ResponsiveContainer>
               ) : (
                 <div className="h-full flex items-center justify-center text-sm text-slate-400">
-                  Belum ada penjualan produk.
+                  Belum ada penjualan produk pada rentang ini.
                 </div>
               )}
             </div>
           </div>
         </div>
+      )}
+
+      {/* Low Stock & Piutang Alert */}
+      {canSeeSales && receivableSummary && receivableSummary.count > 0 && (
+        <Link
+          href="/receivables"
+          className="block bg-white rounded-2xl shadow-card p-4 sm:p-5 border border-amber-200 hover:border-brand/40 transition"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                <Wallet className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-800">
+                  {receivableSummary.count} Nota Tempo Belum Lunas
+                  {receivableSummary.overdueCount > 0 && (
+                    <span className="ml-2 px-2 py-0.5 rounded-full bg-red-50 text-red-600 text-[11px] font-bold">
+                      {receivableSummary.overdueCount} Jatuh Tempo
+                    </span>
+                  )}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Total sisa piutang:{" "}
+                  <strong className="text-red-600">
+                    {fmtMoney(receivableSummary.totalRemaining, currency)}
+                  </strong>
+                </p>
+              </div>
+            </div>
+            <span className="text-xs font-bold text-brand hover:underline">
+              Kelola Pelunasan →
+            </span>
+          </div>
+        </Link>
       )}
 
       {/* Low Stock Alert */}

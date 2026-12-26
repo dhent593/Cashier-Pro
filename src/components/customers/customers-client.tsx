@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Pencil, Search, Trash2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
@@ -13,6 +14,7 @@ interface CustomerStat {
   customer_id: string;
   order_count: number;
   total_spent: number;
+  total_debt?: number;
 }
 
 interface CustomersClientProps {
@@ -37,9 +39,13 @@ export function CustomersClient({
   const [deleteTarget, setDeleteTarget] = useState<Customer | null>(null);
 
   const statMap = useMemo(() => {
-    const map = new Map<string, { count: number; spent: number }>();
+    const map = new Map<string, { count: number; spent: number; debt: number }>();
     for (const s of stats) {
-      map.set(s.customer_id, { count: s.order_count, spent: s.total_spent });
+      map.set(s.customer_id, {
+        count: s.order_count,
+        spent: s.total_spent,
+        debt: s.total_debt ?? 0,
+      });
     }
     return map;
   }, [stats]);
@@ -156,13 +162,14 @@ export function CustomersClient({
               <th className="py-3 px-3">Alamat</th>
               <th className="py-3 px-3 text-right">Order</th>
               <th className="py-3 px-3 text-right">Total Belanja</th>
+              <th className="py-3 px-3 text-right">Piutang</th>
               <th className="py-3 px-3 text-right">Aksi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-sm">
             {filtered.length ? (
               filtered.map((c) => {
-                const st = statMap.get(c.id) ?? { count: 0, spent: 0 };
+                const st = statMap.get(c.id) ?? { count: 0, spent: 0, debt: 0 };
                 return (
                   <tr key={c.id} className="hover:bg-slate-50/80 transition">
                     <td className="py-3 px-3 font-mono text-xs text-slate-500">{c.code}</td>
@@ -175,6 +182,18 @@ export function CustomersClient({
                     <td className="py-3 px-3 text-right font-semibold">{st.count}</td>
                     <td className="py-3 px-3 text-right font-semibold text-brand">
                       {fmtMoney(st.spent, currency)}
+                    </td>
+                    <td className="py-3 px-3 text-right">
+                      {st.debt > 0 ? (
+                        <Link
+                          href="/receivables"
+                          className="font-bold text-red-600 hover:underline text-xs"
+                        >
+                          {fmtMoney(st.debt, currency)}
+                        </Link>
+                      ) : (
+                        <span className="text-xs text-slate-400">-</span>
+                      )}
                     </td>
                     <td className="py-3 px-3 text-right whitespace-nowrap">
                       <button
@@ -197,7 +216,7 @@ export function CustomersClient({
               })
             ) : (
               <tr>
-                <td colSpan={8} className="py-10 text-center text-slate-400 text-sm">
+                <td colSpan={9} className="py-10 text-center text-slate-400 text-sm">
                   Pelanggan tidak ditemukan.
                 </td>
               </tr>
@@ -219,6 +238,7 @@ export function CustomersClient({
             <input
               type="text"
               required
+              placeholder="Contoh: Budi Santoso"
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand/25"
@@ -231,6 +251,7 @@ export function CustomersClient({
               </label>
               <input
                 type="text"
+                placeholder="Contoh: 081234567890"
                 value={form.phone}
                 onChange={(e) => setForm({ ...form, phone: e.target.value })}
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand/25"
@@ -242,6 +263,7 @@ export function CustomersClient({
               </label>
               <input
                 type="email"
+                placeholder="Contoh: budi@email.com"
                 value={form.email}
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand/25"
@@ -254,6 +276,7 @@ export function CustomersClient({
             </label>
             <input
               type="text"
+              placeholder="Contoh: Jl. Malioboro No. 10, Yogyakarta"
               value={form.address}
               onChange={(e) => setForm({ ...form, address: e.target.value })}
               className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand/25"

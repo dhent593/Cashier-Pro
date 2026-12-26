@@ -19,6 +19,7 @@ import {
   Tags,
   User,
   UserCog,
+  Wallet,
   Wifi,
   WifiOff,
   X,
@@ -45,6 +46,8 @@ function NavIcon({ name, className }: { name: NavItem["icon"]; className?: strin
       return <PackagePlus className={cls} />;
     case "sales":
       return <Receipt className={cls} />;
+    case "receivables":
+      return <Wallet className={cls} />;
     case "receipts-new":
       return <FilePlus2 className={cls} />;
     case "customers":

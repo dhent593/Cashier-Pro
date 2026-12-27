@@ -10,14 +10,21 @@ interface OrderWithItemsRow {
   created_at: string;
   grand_total: number;
   total_profit: number;
-  sales_order_items?: { product_name_snapshot: string; qty: number }[];
+  sales_order_items?: {
+    product_id: string | null;
+    product_name_snapshot: string;
+    qty: number;
+    unit_price: number;
+    unit_cost: number;
+    discount_per_unit: number;
+  }[];
 }
 
 export default async function DashboardPage() {
   const ctx = await getAppContext();
   const supabase = await createClient();
 
-  const ninetyDaysAgo = new Date(Date.now() - 90 * 86400000).toISOString();
+  const ninetyOneDaysAgo = new Date(Date.now() - 92 * 86400000).toISOString();
   const canSeeSales = ["owner", "admin", "kasir"].includes(ctx.profile.role);
 
   // Semua query dijalankan paralel dalam 1 round-trip (tanpa waterfall sales_orders -> sales_order_items)
@@ -26,11 +33,11 @@ export default async function DashboardPage() {
       ? supabase
           .from("sales_orders")
           .select(
-            "id, created_at, grand_total, total_profit, sales_order_items(product_name_snapshot, qty)"
+            "id, created_at, grand_total, total_profit, sales_order_items(product_id, product_name_snapshot, qty, unit_price, unit_cost, discount_per_unit)"
           )
           .eq("branch_id", ctx.activeBranchId)
           .eq("status", "completed")
-          .gte("created_at", ninetyDaysAgo)
+          .gte("created_at", ninetyOneDaysAgo)
           .order("created_at", { ascending: true })
       : Promise.resolve({ data: [] as OrderWithItemsRow[] }),
     ctx.activeBranchId
@@ -69,12 +76,28 @@ export default async function DashboardPage() {
   };
 
   const rawOrders = (ordersRes.data ?? []) as OrderWithItemsRow[];
-  const orders = rawOrders.map((o) => ({
-    id: o.id,
-    created_at: o.created_at,
-    grand_total: o.grand_total,
-    total_profit: o.total_profit,
-  }));
+  const orders = rawOrders.map((o) => {
+    let manualProfit = 0;
+    let hasManualItems = false;
+    for (const it of o.sales_order_items ?? []) {
+      if (!it.product_id) {
+        hasManualItems = true;
+        const unitPrice = Number(it.unit_price) || 0;
+        const disc = Number(it.discount_per_unit) || 0;
+        const unitCost = Number(it.unit_cost) || 0;
+        const qty = Number(it.qty) || 0;
+        manualProfit += Math.max(0, unitPrice - disc - unitCost) * qty;
+      }
+    }
+    return {
+      id: o.id,
+      created_at: o.created_at,
+      grand_total: o.grand_total,
+      total_profit: Number(o.total_profit) || 0,
+      manual_profit: manualProfit,
+      has_manual_items: hasManualItems,
+    };
+  });
 
   const orderItems: { created_at: string; name: string; qty: number }[] = [];
   for (const o of rawOrders) {

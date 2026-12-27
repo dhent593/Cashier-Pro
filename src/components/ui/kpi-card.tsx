@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 
 interface KpiCardProps {
@@ -6,11 +7,19 @@ interface KpiCardProps {
   subLabel?: string;
   title?: string;
   icon: LucideIcon;
+  href?: string;
 }
 
-export function KpiCard({ label, value, subLabel, title, icon: Icon }: KpiCardProps) {
-  return (
-    <div className="kpi-card p-5">
+export function KpiCard({
+  label,
+  value,
+  subLabel,
+  title,
+  icon: Icon,
+  href,
+}: KpiCardProps) {
+  const content = (
+    <div className={`kpi-card p-5 h-full ${href ? "cursor-pointer" : ""}`}>
       <div className="flex items-start justify-between mb-3 gap-2">
         <span className="text-xs sm:text-sm font-medium text-slate-400">{label}</span>
         <div className="w-9 h-9 rounded-full bg-brand text-white flex items-center justify-center shadow-sm shadow-brand/30 shrink-0">
@@ -29,4 +38,13 @@ export function KpiCard({ label, value, subLabel, title, icon: Icon }: KpiCardPr
       ) : null}
     </div>
   );
+
+  if (href) {
+    return (
+      <Link href={href} className="block h-full focus:outline-none">
+        {content}
+      </Link>
+    );
+  }
+  return content;
 }

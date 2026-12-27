@@ -34,6 +34,8 @@ interface DashboardOrderRow {
   created_at: string;
   grand_total: number;
   total_profit: number;
+  manual_profit?: number;
+  has_manual_items?: boolean;
 }
 
 interface OrderItemRow {
@@ -74,7 +76,13 @@ export function DashboardClient({
   const [rangeDays, setRangeDays] = useState<7 | 30 | 90>(7);
   const [chartType, setChartType] = useState<"bar" | "line">("bar");
 
-  const cutoffMs = useMemo(() => Date.now() - rangeDays * 86400000, [rangeDays]);
+  // Selaraskan cutoff ke awal hari (00:00:00) agar total KPI selalu sama dengan jumlah batang grafik
+  const cutoffMs = useMemo(() => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - (rangeDays - 1));
+    return start.getTime();
+  }, [rangeDays]);
 
   const filteredOrders = useMemo(
     () => orders.filter((o) => new Date(o.created_at).getTime() >= cutoffMs),
@@ -93,12 +101,20 @@ export function DashboardClient({
       .slice(0, 5);
   }, [orderItems, cutoffMs]);
 
+  const totalTopQty = useMemo(
+    () => topProducts.reduce((s, p) => s + p.qty, 0),
+    [topProducts]
+  );
+
   const kpis = useMemo(() => {
     const totalSales = filteredOrders.reduce((s, o) => s + Number(o.grand_total || 0), 0);
-    const totalProfit = filteredOrders.reduce((s, o) => s + Number(o.total_profit || 0), 0);
+    const catalogProfit = filteredOrders.reduce((s, o) => s + Number(o.total_profit || 0), 0);
+    const manualProfit = filteredOrders.reduce((s, o) => s + Number(o.manual_profit || 0), 0);
+    const hasManual = filteredOrders.some((o) => o.has_manual_items);
+    const totalProfit = catalogProfit + manualProfit;
     const count = filteredOrders.length;
     const aov = count > 0 ? totalSales / count : 0;
-    return { totalSales, totalProfit, count, aov };
+    return { totalSales, totalProfit, catalogProfit, manualProfit, hasManual, count, aov };
   }, [filteredOrders]);
 
   // Buat timeline penuh agar transisi 7 / 30 / 90 hari terlihat jelas dan proporsional
@@ -107,9 +123,9 @@ export function DashboardClient({
     today.setHours(0, 0, 0, 0);
 
     if (rangeDays === 90) {
-      // 12 bucket mingguan (tiap 7–8 hari) agar sumbu X tetap rapi
+      // 13 bucket mingguan (mencakup penuh 91 hari agar tidak ada transaksi yang terpotong)
       const buckets: { start: number; end: number; label: string; sales: number; count: number }[] = [];
-      for (let i = 11; i >= 0; i--) {
+      for (let i = 12; i >= 0; i--) {
         const end = new Date(today.getTime() - i * 7 * 86400000);
         const start = new Date(end.getTime() - 6 * 86400000);
         buckets.push({
@@ -217,12 +233,14 @@ export function DashboardClient({
             title={fmtMoney(kpis.totalSales, currency)}
             subLabel={`Total kotor (${rangeDays} hari)`}
             icon={ShoppingBag}
+            href="/sales"
           />
           <KpiCard
             label="Jumlah Order"
             value={`#${kpis.count}`}
             subLabel={`Transaksi selesai (${rangeDays} hari)`}
             icon={Hash}
+            href="/sales"
           />
           <KpiCard
             label="AOV"
@@ -230,13 +248,26 @@ export function DashboardClient({
             title={fmtMoney(kpis.aov, currency)}
             subLabel="Rata-rata per transaksi"
             icon={BarChart3}
+            href="/sales"
           />
           <KpiCard
             label="Estimasi Profit"
             value={fmtCompact(kpis.totalProfit, currency)}
-            title={fmtMoney(kpis.totalProfit, currency)}
-            subLabel="Laba kotor produk"
+            title={
+              kpis.hasManual
+                ? `${fmtMoney(kpis.totalProfit, currency)} (Katalog: ${fmtMoney(
+                    kpis.catalogProfit,
+                    currency
+                  )} · Jasa/Manual: ${fmtMoney(kpis.manualProfit, currency)})`
+                : fmtMoney(kpis.totalProfit, currency)
+            }
+            subLabel={
+              kpis.hasManual
+                ? "Katalog + jasa/manual (modal Rp 0)"
+                : "Laba kotor produk"
+            }
             icon={PiggyBank}
+            href="/sales"
           />
         </div>
       )}
@@ -292,7 +323,11 @@ export function DashboardClient({
                         tick={{ fontSize: 10.5, fill: "#64748b" }}
                         interval={rangeDays === 30 ? 3 : 0}
                       />
-                      <YAxis tick={{ fontSize: 10, fill: "#64748b" }} width={58} />
+                      <YAxis
+                        tick={{ fontSize: 10, fill: "#64748b" }}
+                        tickFormatter={(v: number) => fmtCompact(v, currency)}
+                        width={68}
+                      />
                       <Tooltip
                         formatter={(val: number) => fmtMoney(val, currency)}
                         contentStyle={{
@@ -332,7 +367,11 @@ export function DashboardClient({
                         tick={{ fontSize: 10.5, fill: "#64748b" }}
                         interval={rangeDays === 30 ? 3 : 0}
                       />
-                      <YAxis tick={{ fontSize: 10, fill: "#64748b" }} width={58} />
+                      <YAxis
+                        tick={{ fontSize: 10, fill: "#64748b" }}
+                        tickFormatter={(v: number) => fmtCompact(v, currency)}
+                        width={68}
+                      />
                       <Tooltip
                         formatter={(val: number) => fmtMoney(val, currency)}
                         contentStyle={{
@@ -402,7 +441,11 @@ export function DashboardClient({
                       ))}
                     </Pie>
                     <Tooltip
-                      formatter={(val: number) => `${val} pcs`}
+                      formatter={(val: number) => {
+                        const pct =
+                          totalTopQty > 0 ? ((val / totalTopQty) * 100).toFixed(1) : "0";
+                        return `${val} pcs (${pct}%)`;
+                      }}
                       contentStyle={{
                         borderRadius: 12,
                         border: "1px solid #e2e8f0",

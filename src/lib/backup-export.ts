@@ -37,6 +37,17 @@ function sqlLiteral(val: unknown): string {
   return `'${String(val).replace(/'/g, "''")}'`;
 }
 
+/**
+ * Netralkan potensi CSV/Excel Formula Injection (=, +, -, @, tab, CR).
+ */
+function sanitizeFormulaValue(val: unknown): unknown {
+  if (typeof val !== "string") return val;
+  if (/^[=+\-@\t\r]/.test(val)) {
+    return `'${val}`;
+  }
+  return val;
+}
+
 export function downloadBackupExcel(snapshot: BackupSnapshot) {
   const wb = XLSX.utils.book_new();
   const orders = snapshot.tables.sales_orders ?? [];
@@ -72,6 +83,11 @@ export function downloadBackupExcel(snapshot: BackupSnapshot) {
     ["order_payments", "Pembayaran_Tempo"],
     ["purchase_orders", "Purchase_Orders"],
     ["purchase_order_items", "Detail_PO"],
+    ["quotations", "Penawaran"],
+    ["quotation_items", "Detail_Penawaran"],
+    ["payroll_records", "Slip_Gaji"],
+    ["payroll_items", "Detail_Gaji_Project"],
+    ["employee_salary_configs", "Rekening_Karyawan"],
     ["stock_movements", "Mutasi_Stok"],
     ["products", "Master_Produk"],
     ["branch_stocks", "Stok_Cabang"],
@@ -82,8 +98,11 @@ export function downloadBackupExcel(snapshot: BackupSnapshot) {
   ];
 
   for (const [key, sheetName] of sheetMap) {
-    const rows = snapshot.tables[key] ?? [];
-    const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ info: "Kosong" }]);
+    const rawRows = snapshot.tables[key] ?? [];
+    const safeRows = rawRows.map((row) =>
+      Object.fromEntries(Object.entries(row).map(([k, v]) => [k, sanitizeFormulaValue(v)]))
+    );
+    const ws = XLSX.utils.json_to_sheet(safeRows.length ? safeRows : [{ info: "Kosong" }]);
     XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31));
   }
 
@@ -124,8 +143,12 @@ export function downloadBackupCsv(snapshot: BackupSnapshot) {
     o.total_profit,
     o.status,
   ]);
-  // BOM agar Microsoft Excel Indonesia membuka UTF-8 dengan rapi
-  const csv = "\uFEFF" + [header, ...rows].map((r) => r.map(toCsvValue).join(",")).join("\n");
+  // BOM agar Microsoft Excel Indonesia membuka UTF-8 dengan rapi & aman dari formula injection
+  const csv =
+    "\uFEFF" +
+    [header, ...rows]
+      .map((r) => r.map((v) => toCsvValue(sanitizeFormulaValue(v))).join(","))
+      .join("\n");
   triggerDownload(
     new Blob([csv], { type: "text/csv;charset=utf-8;" }),
     `backup-penjualan-${snapshot.meta.periodLabel}.csv`
@@ -218,6 +241,11 @@ export function downloadBackupSql(snapshot: BackupSnapshot) {
     "order_payments",
     "purchase_orders",
     "purchase_order_items",
+    "quotations",
+    "quotation_items",
+    "employee_salary_configs",
+    "payroll_records",
+    "payroll_items",
     "stock_movements",
   ];
 

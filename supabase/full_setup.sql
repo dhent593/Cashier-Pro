@@ -247,7 +247,6 @@ insert into storage.buckets (id, name, public)
 values ('product-images', 'product-images', true)
 on conflict (id) do nothing;
 
-
 -- =============================================================================
 -- CashierPro Atomic RPC Functions & Auth Helpers
 -- File: supabase/migrations/0002_rpc_functions.sql
@@ -743,7 +742,6 @@ begin
 end;
 $$;
 
-
 -- =============================================================================
 -- CashierPro Row Level Security (RLS) Policies
 -- File: supabase/migrations/0003_rls_policies.sql
@@ -936,7 +934,6 @@ create policy "product_images_staff_delete" on storage.objects
     bucket_id = 'product-images'
     and public.current_user_role() in ('owner', 'admin', 'gudang')
   );
-
 
 -- =============================================================================
 -- CashierPro Migration 0004: Nota Pembayaran Tempo, Surat Invoice & Pelunasan
@@ -1368,90 +1365,520 @@ begin
 end;
 $$;
 
+-- =============================================================================
+-- CashierPro Migration 0005: Penawaran Harga (Quotations) & Penggajian Project
+-- File: supabase/migrations/0005_quotations_payroll.sql
+-- =============================================================================
+
+-- ---------- Sequences ----------
+create sequence if not exists public.quotation_seq start 1;
+create sequence if not exists public.payroll_seq start 1;
+
+-- ---------- Helper Generator Nomor ----------
+create or replace function public.next_quotation_number(p_branch_id uuid)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_prefix text;
+  v_seq bigint;
+begin
+  select invoice_prefix into v_prefix from public.branches where id = p_branch_id;
+  if v_prefix is null then
+    v_prefix := 'QUO';
+  end if;
+  v_seq := nextval('public.quotation_seq');
+  return 'QUO-' || v_prefix || '-' || to_char(now(), 'YYYYMM') || '-' || lpad(v_seq::text, 4, '0');
+end;
+$$;
+
+create or replace function public.next_payroll_number()
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_seq bigint;
+begin
+  v_seq := nextval('public.payroll_seq');
+  return 'PAY-' || to_char(now(), 'YYYYMM') || '-' || lpad(v_seq::text, 4, '0');
+end;
+$$;
 
 -- =============================================================================
--- CashierPro Seed Data Awal (Opsional untuk Demo / Setup Awal)
+-- 1. PENAWARAN HARGA (QUOTATIONS)
+-- =============================================================================
+create table if not exists public.quotations (
+  id uuid primary key default gen_random_uuid(),
+  branch_id uuid not null references public.branches(id) on delete restrict,
+  quotation_number text not null unique,
+  customer_id uuid references public.customers(id) on delete set null,
+  customer_name_snapshot text not null default 'Walk-in Customer',
+  customer_phone_snapshot text not null default '',
+  customer_email_snapshot text not null default '',
+  customer_address_snapshot text not null default '',
+  subject text not null default 'Penawaran Harga Barang & Jasa',
+  intro_text text not null default 'Dengan hormat, bersama surat ini kami bermaksud menyampaikan penawaran harga terbaik untuk kebutuhan Bapak/Ibu sebagai berikut:',
+  valid_days integer not null default 14 check (valid_days >= 0),
+  valid_until date not null default (current_date + 14),
+  sub_total numeric(14,2) not null default 0,
+  discount_total numeric(14,2) not null default 0,
+  tax_total numeric(14,2) not null default 0,
+  grand_total numeric(14,2) not null default 0,
+  status text not null default 'draft' check (status in ('draft', 'sent', 'approved', 'rejected', 'converted')),
+  converted_order_id uuid references public.sales_orders(id) on delete set null,
+  notes text not null default '',
+  terms text not null default '1. Harga berlaku sesuai masa berlaku surat penawaran.' || E'\n' || '2. Waktu pengerjaan/pengiriman dikonfirmasi setelah PO atau persetujuan diterima.' || E'\n' || '3. Pembayaran dapat dilakukan melalui transfer ke rekening resmi kami.',
+  created_by uuid references public.profiles(id) on delete set null,
+  created_by_name text not null default 'Admin',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_quotations_branch_date on public.quotations(branch_id, created_at desc);
+create index if not exists idx_quotations_status on public.quotations(status);
+create index if not exists idx_quotations_customer on public.quotations(customer_id);
+
+drop trigger if exists trg_quotations_updated_at on public.quotations;
+create trigger trg_quotations_updated_at
+  before update on public.quotations
+  for each row execute function public.handle_updated_at();
+
+create table if not exists public.quotation_items (
+  id uuid primary key default gen_random_uuid(),
+  quotation_id uuid not null references public.quotations(id) on delete cascade,
+  product_id uuid references public.products(id) on delete set null,
+  product_name_snapshot text not null,
+  sku_snapshot text not null default 'CUSTOM',
+  unit text not null default 'pcs',
+  unit_price numeric(14,2) not null default 0 check (unit_price >= 0),
+  discount_per_unit numeric(14,2) not null default 0 check (discount_per_unit >= 0),
+  qty integer not null default 1 check (qty > 0),
+  tax_rate numeric(5,2) not null default 0 check (tax_rate >= 0 and tax_rate <= 100),
+  line_total numeric(14,2) not null default 0,
+  sort_order integer not null default 0
+);
+
+create index if not exists idx_quotation_items_quotation_id on public.quotation_items(quotation_id);
+
+alter table public.quotations enable row level security;
+alter table public.quotation_items enable row level security;
+
+drop policy if exists "quotations_select" on public.quotations;
+create policy "quotations_select" on public.quotations
+  for select using (
+    public.can_access_branch(branch_id)
+    and public.current_user_role() in ('owner', 'admin', 'kasir')
+  );
+
+drop policy if exists "quotations_insert" on public.quotations;
+create policy "quotations_insert" on public.quotations
+  for insert with check (
+    public.can_access_branch(branch_id)
+    and public.current_user_role() in ('owner', 'admin', 'kasir')
+  );
+
+drop policy if exists "quotations_update" on public.quotations;
+create policy "quotations_update" on public.quotations
+  for update using (
+    public.can_access_branch(branch_id)
+    and public.current_user_role() in ('owner', 'admin', 'kasir')
+  ) with check (
+    public.can_access_branch(branch_id)
+    and public.current_user_role() in ('owner', 'admin', 'kasir')
+  );
+
+drop policy if exists "quotations_delete" on public.quotations;
+create policy "quotations_delete" on public.quotations
+  for delete using (
+    public.can_access_branch(branch_id)
+    and public.current_user_role() in ('owner', 'admin', 'kasir')
+  );
+
+drop policy if exists "quotation_items_select" on public.quotation_items;
+create policy "quotation_items_select" on public.quotation_items
+  for select using (
+    exists (
+      select 1 from public.quotations q
+      where q.id = quotation_items.quotation_id
+        and public.can_access_branch(q.branch_id)
+        and public.current_user_role() in ('owner', 'admin', 'kasir')
+    )
+  );
+
+drop policy if exists "quotation_items_insert" on public.quotation_items;
+create policy "quotation_items_insert" on public.quotation_items
+  for insert with check (
+    exists (
+      select 1 from public.quotations q
+      where q.id = quotation_items.quotation_id
+        and public.can_access_branch(q.branch_id)
+        and public.current_user_role() in ('owner', 'admin', 'kasir')
+    )
+  );
+
+drop policy if exists "quotation_items_update" on public.quotation_items;
+create policy "quotation_items_update" on public.quotation_items
+  for update using (
+    exists (
+      select 1 from public.quotations q
+      where q.id = quotation_items.quotation_id
+        and public.can_access_branch(q.branch_id)
+        and public.current_user_role() in ('owner', 'admin', 'kasir')
+    )
+  );
+
+drop policy if exists "quotation_items_delete" on public.quotation_items;
+create policy "quotation_items_delete" on public.quotation_items
+  for delete using (
+    exists (
+      select 1 from public.quotations q
+      where q.id = quotation_items.quotation_id
+        and public.can_access_branch(q.branch_id)
+        and public.current_user_role() in ('owner', 'admin', 'kasir')
+    )
+  );
+
+-- =============================================================================
+-- 2. PENGGAJIAN KARYAWAN BERBASIS PROJECT (HARI x NOMINAL CUSTOM) — OWNER ONLY
+-- =============================================================================
+create table if not exists public.employee_salary_configs (
+  profile_id uuid primary key references public.profiles(id) on delete cascade,
+  default_daily_rate numeric(14,2) not null default 0 check (default_daily_rate >= 0),
+  bank_account text not null default '',
+  updated_at timestamptz not null default now()
+);
+
+drop trigger if exists trg_employee_salary_configs_updated_at on public.employee_salary_configs;
+create trigger trg_employee_salary_configs_updated_at
+  before update on public.employee_salary_configs
+  for each row execute function public.handle_updated_at();
+
+create table if not exists public.payroll_records (
+  id uuid primary key default gen_random_uuid(),
+  payroll_number text not null unique,
+  branch_id uuid references public.branches(id) on delete set null,
+  profile_id uuid references public.profiles(id) on delete set null,
+  employee_name_snapshot text not null,
+  employee_position_snapshot text not null default '',
+  employee_phone_snapshot text not null default '',
+  bank_account_snapshot text not null default '',
+  period_year integer not null check (period_year >= 2000 and period_year <= 2100),
+  period_month integer not null check (period_month >= 1 and period_month <= 12),
+  period_label text not null default '',
+  total_days numeric(10,2) not null default 0 check (total_days >= 0),
+  projects_total numeric(14,2) not null default 0 check (projects_total >= 0),
+  bonus numeric(14,2) not null default 0 check (bonus >= 0),
+  deduction numeric(14,2) not null default 0 check (deduction >= 0),
+  net_salary numeric(14,2) not null default 0,
+  status text not null default 'draft' check (status in ('draft', 'paid')),
+  payment_method text not null default 'transfer' check (payment_method in ('transfer', 'cash')),
+  paid_at timestamptz,
+  notes text not null default '',
+  created_by uuid references public.profiles(id) on delete set null,
+  created_by_name text not null default 'Owner',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_payroll_records_period on public.payroll_records(period_year desc, period_month desc, created_at desc);
+create index if not exists idx_payroll_records_profile on public.payroll_records(profile_id);
+create index if not exists idx_payroll_records_status on public.payroll_records(status);
+
+drop trigger if exists trg_payroll_records_updated_at on public.payroll_records;
+create trigger trg_payroll_records_updated_at
+  before update on public.payroll_records
+  for each row execute function public.handle_updated_at();
+
+create table if not exists public.payroll_items (
+  id uuid primary key default gen_random_uuid(),
+  payroll_id uuid not null references public.payroll_records(id) on delete cascade,
+  project_name text not null,
+  days numeric(10,2) not null default 1 check (days > 0),
+  daily_rate numeric(14,2) not null default 0 check (daily_rate >= 0),
+  line_total numeric(14,2) not null default 0,
+  notes text not null default '',
+  sort_order integer not null default 0
+);
+
+create index if not exists idx_payroll_items_payroll_id on public.payroll_items(payroll_id);
+
+-- RLS ketat: HANYA OWNER yang boleh mengakses data penggajian
+alter table public.employee_salary_configs enable row level security;
+alter table public.payroll_records enable row level security;
+alter table public.payroll_items enable row level security;
+
+drop policy if exists "salary_configs_owner_all" on public.employee_salary_configs;
+create policy "salary_configs_owner_all" on public.employee_salary_configs
+  for all using (public.current_user_role() = 'owner' and public.current_user_is_active())
+  with check (public.current_user_role() = 'owner' and public.current_user_is_active());
+
+drop policy if exists "payroll_records_owner_all" on public.payroll_records;
+create policy "payroll_records_owner_all" on public.payroll_records
+  for all using (public.current_user_role() = 'owner' and public.current_user_is_active())
+  with check (public.current_user_role() = 'owner' and public.current_user_is_active());
+
+drop policy if exists "payroll_items_owner_all" on public.payroll_items;
+create policy "payroll_items_owner_all" on public.payroll_items
+  for all using (public.current_user_role() = 'owner' and public.current_user_is_active())
+  with check (public.current_user_role() = 'owner' and public.current_user_is_active());
+
+-- =============================================================================
+-- CashierPro Migration 0006: Security Hardening & Data Integrity
+-- File: supabase/migrations/0006_security_hardening.sql
+-- Jalankan setelah 0005_quotations_payroll.sql di Supabase SQL Editor.
+-- =============================================================================
+
+-- ---------- 1. Perketat RLS Purchase Orders (anti bypass status & double restock) ----------
+drop policy if exists "purchase_orders_update" on public.purchase_orders;
+create policy "purchase_orders_update" on public.purchase_orders
+  for update using (
+    public.can_access_branch(branch_id)
+    and public.current_user_role() in ('owner', 'admin', 'gudang')
+    and status = 'pending'
+  )
+  with check (
+    public.can_access_branch(branch_id)
+    and public.current_user_role() in ('owner', 'admin', 'gudang')
+    and status = 'pending'
+  );
+
+-- Kunci item PO agar tidak bisa diubah/ditambah/dihapus setelah status Received
+drop policy if exists "purchase_order_items_all" on public.purchase_order_items;
+drop policy if exists "purchase_order_items_select" on public.purchase_order_items;
+drop policy if exists "purchase_order_items_write_pending" on public.purchase_order_items;
+
+create policy "purchase_order_items_select" on public.purchase_order_items
+  for select using (
+    exists (
+      select 1 from public.purchase_orders po
+      where po.id = purchase_order_items.po_id
+        and public.can_access_branch(po.branch_id)
+        and public.current_user_role() in ('owner', 'admin', 'gudang')
+    )
+  );
+
+create policy "purchase_order_items_write_pending" on public.purchase_order_items
+  for all using (
+    exists (
+      select 1 from public.purchase_orders po
+      where po.id = purchase_order_items.po_id
+        and public.can_access_branch(po.branch_id)
+        and public.current_user_role() in ('owner', 'admin', 'gudang')
+        and po.status = 'pending'
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.purchase_orders po
+      where po.id = purchase_order_items.po_id
+        and public.can_access_branch(po.branch_id)
+        and public.current_user_role() in ('owner', 'admin', 'gudang')
+        and po.status = 'pending'
+    )
+  );
+
+-- ---------- 2. Perketat RLS Quotations (converted tidak bisa dihapus kasir) ----------
+drop policy if exists "quotations_delete" on public.quotations;
+create policy "quotations_delete" on public.quotations
+  for delete using (
+    public.can_access_branch(branch_id)
+    and (
+      public.current_user_role() in ('owner', 'admin')
+      or (public.current_user_role() = 'kasir' and status <> 'converted')
+    )
+  );
+
+-- ---------- 3. Kunci Slip Gaji yang Sudah Dibayar (status = 'paid') ----------
+create or replace function public.prevent_edit_paid_payroll()
+returns trigger
+language plpgsql
+as $$
+begin
+  -- Izinkan DELETE dari API admin/owner jika memang diperlukan (atau reset database)
+  if tg_op = 'UPDATE' and old.status = 'paid' then
+    raise exception 'Slip gaji yang sudah dibayar (Paid) terkunci dan tidak dapat diubah.';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_prevent_edit_paid_payroll on public.payroll_records;
+create trigger trg_prevent_edit_paid_payroll
+  before update on public.payroll_records
+  for each row execute function public.prevent_edit_paid_payroll();
+
+drop policy if exists "payroll_items_owner_all" on public.payroll_items;
+drop policy if exists "payroll_items_owner_select" on public.payroll_items;
+drop policy if exists "payroll_items_owner_write_draft" on public.payroll_items;
+
+create policy "payroll_items_owner_select" on public.payroll_items
+  for select using (public.current_user_role() = 'owner' and public.current_user_is_active());
+
+create policy "payroll_items_owner_write_draft" on public.payroll_items
+  for all using (
+    public.current_user_role() = 'owner'
+    and public.current_user_is_active()
+    and exists (
+      select 1 from public.payroll_records pr
+      where pr.id = payroll_items.payroll_id
+        and pr.status = 'draft'
+    )
+  )
+  with check (
+    public.current_user_role() = 'owner'
+    and public.current_user_is_active()
+    and exists (
+      select 1 from public.payroll_records pr
+      where pr.id = payroll_items.payroll_id
+        and pr.status = 'draft'
+    )
+  );
+
+-- ---------- 4. Perkuat Generator Nomor SECURITY DEFINER (cek auth & role) ----------
+create or replace function public.next_invoice_number(p_branch_id uuid)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_prefix text;
+  v_seq bigint;
+begin
+  if auth.uid() is null or not public.current_user_is_active() then
+    raise exception 'Unauthorized.';
+  end if;
+  if public.current_user_role() not in ('owner', 'admin', 'kasir') then
+    raise exception 'Forbidden.';
+  end if;
+  if not public.can_access_branch(p_branch_id) then
+    raise exception 'Forbidden: tidak memiliki akses ke cabang ini.';
+  end if;
+
+  select invoice_prefix into v_prefix from public.branches where id = p_branch_id;
+  if v_prefix is null then
+    v_prefix := 'INV';
+  end if;
+  v_seq := nextval('public.invoice_seq');
+  return v_prefix || '-' || to_char(now(), 'YYYYMM') || '-' || lpad(v_seq::text, 4, '0');
+end;
+$$;
+
+create or replace function public.next_po_number()
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_seq bigint;
+begin
+  if auth.uid() is null or not public.current_user_is_active() then
+    raise exception 'Unauthorized.';
+  end if;
+  if public.current_user_role() not in ('owner', 'admin', 'gudang') then
+    raise exception 'Forbidden.';
+  end if;
+
+  v_seq := nextval('public.po_seq');
+  return 'PO-' || to_char(now(), 'YYYYMM') || '-' || lpad(v_seq::text, 4, '0');
+end;
+$$;
+
+create or replace function public.next_quotation_number(p_branch_id uuid)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_prefix text;
+  v_seq bigint;
+begin
+  if auth.uid() is null or not public.current_user_is_active() then
+    raise exception 'Unauthorized.';
+  end if;
+  if public.current_user_role() not in ('owner', 'admin', 'kasir') then
+    raise exception 'Forbidden.';
+  end if;
+  if not public.can_access_branch(p_branch_id) then
+    raise exception 'Forbidden: tidak memiliki akses ke cabang ini.';
+  end if;
+
+  select invoice_prefix into v_prefix from public.branches where id = p_branch_id;
+  if v_prefix is null then
+    v_prefix := 'QUO';
+  end if;
+  v_seq := nextval('public.quotation_seq');
+  return 'QUO-' || v_prefix || '-' || to_char(now(), 'YYYYMM') || '-' || lpad(v_seq::text, 4, '0');
+end;
+$$;
+
+create or replace function public.next_payroll_number()
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_seq bigint;
+begin
+  if auth.uid() is null or not public.current_user_is_active() then
+    raise exception 'Unauthorized.';
+  end if;
+  if public.current_user_role() <> 'owner' then
+    raise exception 'Forbidden: hanya Owner yang dapat membuat nomor slip gaji.';
+  end if;
+
+  v_seq := nextval('public.payroll_seq');
+  return 'PAY-' || to_char(now(), 'YYYYMM') || '-' || lpad(v_seq::text, 4, '0');
+end;
+$$;
+
+-- Revoke execute dari public/anon untuk fungsi generator nomor
+revoke execute on function public.next_invoice_number(uuid) from public, anon;
+revoke execute on function public.next_po_number() from public, anon;
+revoke execute on function public.next_quotation_number(uuid) from public, anon;
+revoke execute on function public.next_payroll_number() from public, anon;
+
+grant execute on function public.next_invoice_number(uuid) to authenticated;
+grant execute on function public.next_po_number() to authenticated;
+grant execute on function public.next_quotation_number(uuid) to authenticated;
+grant execute on function public.next_payroll_number() to authenticated;
+
+-- ---------- 5. Pastikan hanya Owner/Admin/Kasir yang dapat memanggil helper konversi ----------
+create or replace function public.is_valid_uuid(p_val text)
+returns boolean
+language sql
+immutable
+as $$
+  select p_val ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+$$;
+
+-- =============================================================================
+-- In-Tech Management — Setup Data Awal Bersih (Tanpa Data Dummy)
 -- File: supabase/seed.sql
 -- =============================================================================
 
--- 1. Default Store Settings
+-- 1. Pengaturan Toko Default
 insert into public.store_settings (id, store_name, currency, default_tax_rate, default_paper_size, receipt_footer)
-values (1, 'CashierPro Store', 'Rp', 11.00, '58mm', 'Terima kasih telah berbelanja!')
+values (1, 'In-Tech', 'Rp', 11.00, '58mm', 'Terima kasih telah berbelanja!')
 on conflict (id) do nothing;
 
--- 2. Default Branch (Cabang Pusat + contoh Cabang 2)
+-- 2. Cabang Utama Default
 insert into public.branches (code, name, address, phone, invoice_prefix, is_active)
 values
-  ('CAB-01', 'Cabang Pusat — Malioboro', 'Jl. Malioboro No. 45, Yogyakarta', '+62 812-3456-7890', 'PST', true),
-  ('CAB-02', 'Cabang Sleman — Kaliurang', 'Jl. Kaliurang Km 6, Sleman', '+62 812-9876-5432', 'SLM', true)
+  ('CAB-01', 'Yogyakarta', 'Jl. Malioboro No. 45, Yogyakarta', '+62 812-3456-7890', 'YGY', true)
 on conflict (code) do nothing;
 
--- 3. Categories
-insert into public.categories (name)
-values ('T-Shirt'), ('Saree'), ('Blouse'), ('Kids'), ('Snacks')
-on conflict (name) do nothing;
-
--- 4. Master Products (diadaptasi dari prototipe CashierPro)
-insert into public.products (sku, name, category_id, unit, cost_price, selling_price, min_stock)
-select v.sku, v.name, c.id, v.unit, v.cost_price, v.selling_price, v.min_stock
-from (values
-  ('FZ-001', 'Free Zone Sleeveless T-Shirts', 'T-Shirt', 'pcs', 21000, 32900, 5),
-  ('JGD-01', 'J.G.D Original Tee', 'T-Shirt', 'pcs', 32000, 49900, 5),
-  ('BS-003', 'But Stripers Classic', 'T-Shirt', 'pcs', 28000, 42900, 5),
-  ('MD-004', 'Madhulata Saree', 'Saree', 'pcs', 85000, 119900, 4),
-  ('LB-005', 'Linen Batik', 'Saree', 'pcs', 58000, 85500, 5),
-  ('CC-006', 'Chanderi Cotton 2', 'Saree', 'pcs', 72000, 109900, 4),
-  ('CS-007', 'Chanderi Silk', 'Saree', 'pcs', 135000, 199900, 3),
-  ('OB-008', 'Organza Banarasi', 'Saree', 'pcs', 210000, 320000, 3),
-  ('FSB-09', 'Full Sleeves Blouse', 'Blouse', 'pcs', 40000, 65000, 6),
-  ('KPS-10', 'Kids Pant Set', 'Kids', 'set', 55000, 89000, 5),
-  ('1234', 'Dairy Milk Chocolate', 'Snacks', 'pcs', 9000, 14000, 10),
-  ('1235', 'Bingo Mad Angles', 'Snacks', 'pcs', 6000, 10000, 10)
-) as v(sku, name, cat_name, unit, cost_price, selling_price, min_stock)
-left join public.categories c on c.name = v.cat_name
-on conflict (sku) do nothing;
-
--- 5. Initial Stock untuk kedua cabang
-insert into public.branch_stocks (branch_id, product_id, stock)
-select b.id, p.id,
-  case
-    when b.code = 'CAB-01' then
-      case p.sku
-        when 'FZ-001' then 20
-        when 'JGD-01' then 12
-        when 'BS-003' then 8
-        when 'MD-004' then 9
-        when 'LB-005' then 14
-        when 'CC-006' then 7
-        when 'CS-007' then 6
-        when 'OB-008' then 4
-        when 'FSB-09' then 25
-        when 'KPS-10' then 18
-        when '1234' then 45
-        when '1235' then 38
-        else 10
-      end
-    else 8
-  end as stock
-from public.branches b
-cross join public.products p
-on conflict (branch_id, product_id) do nothing;
-
--- 6. Customers
+-- 3. Pelanggan default kasir (opsional)
 insert into public.customers (name, phone, email, address)
 values
-  ('Walk-in Customer', '081200000001', 'walkin@store.local', 'Kasir Toko'),
-  ('Rina Wijaya', '081234567801', 'rina.wijaya@mail.com', 'Jl. Kaliurang Km 5, Yogyakarta'),
-  ('Dimas Pratama', '085678901234', 'dimas.p@mail.com', 'Jl. Solo No. 12, Sleman'),
-  ('Siti Rahma', '081398765432', 'siti.rahma@mail.com', 'Jl. Parangtritis Km 3, Bantul')
-on conflict do nothing;
-
--- 7. Vendors
-insert into public.vendors (name, contact_person, phone, email, address)
-values
-  ('Nusantara Textile Co.', 'Hendra Gunawan', '0274-555101', 'sales@nusantaratextile.id', 'Kawasan Industri Piyungan'),
-  ('Batik Indah Mandiri', 'Dewi Lestari', '0271-788202', 'order@batikindah.id', 'Laweyan, Surakarta'),
-  ('Surya FMCG Distributor', 'Agus Setiawan', '0274-444303', 'distro@suryafmcg.id', 'Jl. Magelang Km 7, Yogyakarta')
+  ('Walk-in Customer', '', '', 'Kasir Toko')
 on conflict do nothing;
 
 -- =============================================================================
@@ -1464,7 +1891,7 @@ on conflict do nothing;
 --    values (
 --      'PASTE_USER_UUID_DI_SINI',
 --      null, -- null = owner dapat mengakses semua cabang
---      'Owner CashierPro',
+--      'Owner In-Tech',
 --      'owner@tokoanda.com',
 --      'owner',
 --      'Pemilik Toko',

@@ -4,6 +4,9 @@ export type SettlementMethod = "cash" | "transfer" | "qris";
 export type PaymentStatus = "paid" | "partial" | "unpaid";
 export type OrderStatus = "completed" | "void";
 export type POStatus = "pending" | "received" | "cancelled";
+export type QuotationStatus = "draft" | "sent" | "approved" | "rejected" | "converted";
+export type PayrollStatus = "draft" | "paid";
+export type PayrollPaymentMethod = "transfer" | "cash";
 export type PaperSize = "58mm" | "80mm";
 export type ReceiptFormat = "58mm" | "80mm" | "a4";
 export type CurrencySymbol = "Rp" | "₹" | "$";
@@ -180,7 +183,8 @@ export interface PurchaseOrder {
   received_by: string | null;
   received_at: string | null;
   created_at: string;
-  branches?: Pick<Branch, "id" | "code" | "name"> | null;
+  branches?: Pick<Branch, "id" | "code" | "name" | "address" | "phone"> | null;
+  vendors?: Pick<Vendor, "id" | "code" | "name" | "contact_person" | "phone" | "email" | "address"> | null;
   purchase_order_items?: PurchaseOrderItem[];
 }
 
@@ -193,6 +197,98 @@ export interface PurchaseOrderItem {
   qty: number;
   unit_cost: number;
   line_total: number;
+}
+
+export interface Quotation {
+  id: string;
+  branch_id: string;
+  quotation_number: string;
+  customer_id: string | null;
+  customer_name_snapshot: string;
+  customer_phone_snapshot: string;
+  customer_email_snapshot: string;
+  customer_address_snapshot: string;
+  subject: string;
+  intro_text: string;
+  valid_days: number;
+  valid_until: string;
+  sub_total: number;
+  discount_total: number;
+  tax_total: number;
+  grand_total: number;
+  status: QuotationStatus;
+  converted_order_id: string | null;
+  notes: string;
+  terms: string;
+  created_by: string | null;
+  created_by_name: string;
+  created_at: string;
+  updated_at: string;
+  branches?: Pick<Branch, "id" | "code" | "name" | "address" | "phone"> | null;
+  customers?: Pick<Customer, "id" | "code" | "name" | "phone" | "email" | "address"> | null;
+  quotation_items?: QuotationItem[];
+}
+
+export interface QuotationItem {
+  id: string;
+  quotation_id: string;
+  product_id: string | null;
+  product_name_snapshot: string;
+  sku_snapshot: string;
+  unit: string;
+  unit_price: number;
+  discount_per_unit: number;
+  qty: number;
+  tax_rate: number;
+  line_total: number;
+  sort_order: number;
+}
+
+export interface EmployeeSalaryConfig {
+  profile_id: string;
+  default_daily_rate: number;
+  bank_account: string;
+  updated_at: string;
+}
+
+export interface PayrollItem {
+  id: string;
+  payroll_id: string;
+  project_name: string;
+  days: number;
+  daily_rate: number;
+  line_total: number;
+  notes: string;
+  sort_order: number;
+}
+
+export interface PayrollRecord {
+  id: string;
+  payroll_number: string;
+  branch_id: string | null;
+  profile_id: string | null;
+  employee_name_snapshot: string;
+  employee_position_snapshot: string;
+  employee_phone_snapshot: string;
+  bank_account_snapshot: string;
+  period_year: number;
+  period_month: number;
+  period_label: string;
+  total_days: number;
+  projects_total: number;
+  bonus: number;
+  deduction: number;
+  net_salary: number;
+  status: PayrollStatus;
+  payment_method: PayrollPaymentMethod;
+  paid_at: string | null;
+  notes: string;
+  created_by: string | null;
+  created_by_name: string;
+  created_at: string;
+  updated_at: string;
+  branches?: Pick<Branch, "id" | "code" | "name" | "address" | "phone"> | null;
+  payroll_items?: PayrollItem[];
 }
 
 export interface StockMovement {

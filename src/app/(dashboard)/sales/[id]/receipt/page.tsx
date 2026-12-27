@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { isUuid } from "@/lib/utils";
 import { ReceiptView } from "@/components/receipt/receipt-view";
 import type {
   OrderPayment,
@@ -22,6 +23,7 @@ export default async function ReceiptPage({
   const { id } = await params;
   const sp = await searchParams;
   const ctx = await requireRole(["owner", "admin", "kasir"]);
+  if (!isUuid(id)) notFound();
   const supabase = await createClient();
 
   const [{ data: order }, { data: items }, { data: payments }] = await Promise.all([

@@ -4,9 +4,11 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import {
+  Banknote,
   Boxes,
   Building2,
   FilePlus2,
+  FileSpreadsheet,
   LayoutDashboard,
   Loader2,
   LogOut,
@@ -50,6 +52,8 @@ function NavIcon({ name, className }: { name: NavItem["icon"]; className?: strin
       return <Wallet className={cls} />;
     case "receipts-new":
       return <FilePlus2 className={cls} />;
+    case "quotations":
+      return <FileSpreadsheet className={cls} />;
     case "customers":
       return <User className={cls} />;
     case "purchase-orders":
@@ -60,6 +64,8 @@ function NavIcon({ name, className }: { name: NavItem["icon"]; className?: strin
       return <Building2 className={cls} />;
     case "users":
       return <UserCog className={cls} />;
+    case "payroll":
+      return <Banknote className={cls} />;
     case "settings":
       return <Settings className={cls} />;
   }
@@ -170,16 +176,28 @@ export function AppShell({
     PAGE_TITLES[displayPath] ??
     (displayPath.startsWith("/sales/") && displayPath.endsWith("/receipt")
       ? "Cetak Nota"
-      : "CashierPro");
+      : displayPath.startsWith("/purchase-orders/") && displayPath.endsWith("/print")
+      ? "Cetak Purchase Order"
+      : displayPath.startsWith("/quotations/") && displayPath !== "/quotations/new"
+      ? "Surat Penawaran"
+      : displayPath.startsWith("/payroll/") && displayPath.endsWith("/slip")
+      ? "Slip Gaji Karyawan"
+      : "In-Tech Management");
 
   const tabTitle =
     TAB_TITLES[displayPath] ??
     (displayPath.startsWith("/sales/") && displayPath.endsWith("/receipt")
       ? "Cetak Nota"
+      : displayPath.startsWith("/purchase-orders/") && displayPath.endsWith("/print")
+      ? "Cetak PO"
+      : displayPath.startsWith("/quotations/") && displayPath !== "/quotations/new"
+      ? "Surat Penawaran"
+      : displayPath.startsWith("/payroll/") && displayPath.endsWith("/slip")
+      ? "Slip Gaji"
       : "POS");
 
   useEffect(() => {
-    document.title = `CashierPro-${tabTitle}`;
+    document.title = `In-Tech Management-${tabTitle}`;
   }, [tabTitle]);
 
   const handleBranchChange = (branchId: string) => {

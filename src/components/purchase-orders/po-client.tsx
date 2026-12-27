@@ -1,11 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Plus, Trash2 } from "lucide-react";
+import { ArrowRight, Plus, Printer, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
-import { fmtMoney, formatDate } from "@/lib/format";
+import {
+  fmtMoney,
+  formatDate,
+  formatThousandInput,
+  parseThousandInput,
+} from "@/lib/format";
 import { Modal } from "@/components/ui/modal";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type {
@@ -15,6 +21,13 @@ import type {
   UserRole,
   Vendor,
 } from "@/types/database";
+
+interface PODraftRow {
+  id: string;
+  productId: string;
+  qty: string;
+  unitCost: string;
+}
 
 interface POClientProps {
   initialPOs: PurchaseOrder[];
@@ -43,20 +56,86 @@ export function POClient({
   const [pos, setPos] = useState<PurchaseOrder[]>(initialPOs);
   const [modalOpen, setModalOpen] = useState(false);
   const [vendorId, setVendorId] = useState(vendors[0]?.id ?? "");
-  const [productId, setProductId] = useState(products[0]?.id ?? "");
-  const [qty, setQty] = useState("10");
-  const [unitCost, setUnitCost] = useState(String(products[0]?.cost_price ?? 0));
+  const [rows, setRows] = useState<PODraftRow[]>(() => [
+    {
+      id: "row-1",
+      productId: products[0]?.id ?? "",
+      qty: "10",
+      unitCost: formatThousandInput(String(Math.round(products[0]?.cost_price ?? 0))),
+    },
+  ]);
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
 
   const [receiveTarget, setReceiveTarget] = useState<PurchaseOrder | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PurchaseOrder | null>(null);
 
-  const handleProductChange = (pid: string) => {
-    setProductId(pid);
-    const p = products.find((x) => x.id === pid);
-    if (p) setUnitCost(String(p.cost_price));
+  const openCreateModal = () => {
+    setVendorId(vendors[0]?.id ?? "");
+    setRows([
+      {
+        id: `row-${Date.now()}`,
+        productId: products[0]?.id ?? "",
+        qty: "10",
+        unitCost: formatThousandInput(String(Math.round(products[0]?.cost_price ?? 0))),
+      },
+    ]);
+    setNotes("");
+    setModalOpen(true);
   };
+
+  const addRow = () => {
+    const firstUnused =
+      products.find((p) => !rows.some((r) => r.productId === p.id)) ?? products[0];
+    setRows((prev) => [
+      ...prev,
+      {
+        id: `row-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        productId: firstUnused?.id ?? "",
+        qty: "1",
+        unitCost: formatThousandInput(String(Math.round(firstUnused?.cost_price ?? 0))),
+      },
+    ]);
+  };
+
+  const removeRow = (rowId: string) => {
+    setRows((prev) => (prev.length > 1 ? prev.filter((r) => r.id !== rowId) : prev));
+  };
+
+  const handleRowProductChange = (rowId: string, pid: string) => {
+    const p = products.find((x) => x.id === pid);
+    setRows((prev) =>
+      prev.map((r) =>
+        r.id === rowId
+          ? {
+              ...r,
+              productId: pid,
+              unitCost: p ? formatThousandInput(String(Math.round(p.cost_price))) : "0",
+            }
+          : r
+      )
+    );
+  };
+
+  const updateRowField = (rowId: string, field: "qty" | "unitCost", val: string) => {
+    setRows((prev) =>
+      prev.map((r) =>
+        r.id === rowId ? { ...r, [field]: formatThousandInput(val) } : r
+      )
+    );
+  };
+
+  const draftTotals = useMemo(() => {
+    let totalCost = 0;
+    let totalQty = 0;
+    for (const r of rows) {
+      const q = parseThousandInput(r.qty);
+      const c = parseThousandInput(r.unitCost);
+      totalQty += q;
+      totalCost += q * c;
+    }
+    return { totalCost, totalQty };
+  }, [rows]);
 
   const handleCreatePO = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,15 +144,34 @@ export function POClient({
       return;
     }
     const vendor = vendors.find((v) => v.id === vendorId);
-    const product = products.find((p) => p.id === productId);
-    if (!vendor || !product) {
-      toast.error("Vendor dan produk wajib dipilih.");
+    if (!vendor) {
+      toast.error("Vendor wajib dipilih.");
       return;
     }
 
-    const numQty = Math.max(1, Math.floor(Number(qty) || 1));
-    const numCost = Math.max(0, Number(unitCost) || 0);
-    const totalCost = numQty * numCost;
+    const preparedItems = rows
+      .map((r) => {
+        const product = products.find((p) => p.id === r.productId);
+        const q = parseThousandInput(r.qty);
+        const c = parseThousandInput(r.unitCost);
+        if (!product || q <= 0) return null;
+        return {
+          product_id: product.id,
+          product_name_snapshot: product.name,
+          sku_snapshot: product.sku,
+          qty: q,
+          unit_cost: c,
+          line_total: q * c,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+    if (!preparedItems.length) {
+      toast.warning("Tambahkan minimal 1 barang dengan jumlah lebih dari 0.");
+      return;
+    }
+
+    const totalCost = preparedItems.reduce((sum, it) => sum + it.line_total, 0);
 
     setSaving(true);
     const supabase = createClient();
@@ -106,30 +204,22 @@ export function POClient({
       return;
     }
 
-    const { data: item, error: itemErr } = await supabase
+    const { data: insertedItems, error: itemErr } = await supabase
       .from("purchase_order_items")
-      .insert({
-        po_id: po.id,
-        product_id: product.id,
-        product_name_snapshot: product.name,
-        sku_snapshot: product.sku,
-        qty: numQty,
-        unit_cost: numCost,
-        line_total: totalCost,
-      })
-      .select("*")
-      .single();
+      .insert(preparedItems.map((it) => ({ ...it, po_id: po.id })))
+      .select("*");
 
     if (itemErr) {
+      // Rollback header PO agar tidak tersisa PO kosong (orphan)
+      await supabase.from("purchase_orders").delete().eq("id", po.id);
       toast.error(itemErr.message);
     } else {
       setPos((prev) => [
-        { ...(po as PurchaseOrder), purchase_order_items: [item] },
+        { ...(po as PurchaseOrder), purchase_order_items: insertedItems ?? [] },
         ...prev,
       ]);
-      toast.success(`PO ${po.po_number} berhasil dibuat`);
+      toast.success(`PO ${po.po_number} (${preparedItems.length} barang) berhasil dibuat`);
       setModalOpen(false);
-      setNotes("");
     }
     setSaving(false);
   };
@@ -176,12 +266,12 @@ export function POClient({
           </h3>
           <p className="text-xs text-slate-400">
             Klik status <strong>Pending</strong> untuk menerima barang dan otomatis menambah stok
-            cabang ini.
+            cabang ini. Gunakan tombol <strong>Print</strong> untuk mencetak surat PO vendor.
           </p>
         </div>
         <button
           type="button"
-          onClick={() => setModalOpen(true)}
+          onClick={openCreateModal}
           disabled={!vendors.length || !products.length}
           className="px-4 py-2.5 rounded-xl bg-brand hover:bg-brand-dark text-white text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2 disabled:opacity-50"
         >
@@ -190,7 +280,7 @@ export function POClient({
       </div>
 
       <div className="flex-1 min-h-0 overflow-auto max-h-[65vh] md:max-h-none">
-        <table className="w-full text-left border-collapse min-w-[700px]">
+        <table className="w-full text-left border-collapse min-w-[760px]">
           <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_0_#f1f5f9]">
             <tr className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
               <th className="py-3 px-3">No. PO</th>
@@ -199,7 +289,7 @@ export function POClient({
               <th className="py-3 px-3">Item</th>
               <th className="py-3 px-3 text-right">Total Biaya</th>
               <th className="py-3 px-3 text-center">Status</th>
-              {canDelete && <th className="py-3 px-3 text-right">Aksi</th>}
+              <th className="py-3 px-3 text-right">Aksi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-sm">
@@ -209,7 +299,12 @@ export function POClient({
                 return (
                   <tr key={po.id} className="hover:bg-slate-50/80 transition">
                     <td className="py-3 px-3 font-mono font-semibold text-brand text-xs">
-                      {po.po_number}
+                      <Link
+                        href={`/purchase-orders/${po.id}/print`}
+                        className="hover:underline"
+                      >
+                        {po.po_number}
+                      </Link>
                     </td>
                     <td className="py-3 px-3 text-xs text-slate-500">
                       {formatDate(po.created_at)}
@@ -217,7 +312,7 @@ export function POClient({
                     <td className="py-3 px-3 font-medium text-slate-700">
                       {po.vendor_name_snapshot || "-"}
                     </td>
-                    <td className="py-3 px-3 text-xs text-slate-700">
+                    <td className="py-3 px-3 text-xs text-slate-700 max-w-xs">
                       {items.length
                         ? items.map((it) => `${it.product_name_snapshot} (${it.qty})`).join(", ")
                         : "-"}
@@ -240,25 +335,34 @@ export function POClient({
                         </span>
                       )}
                     </td>
-                    {canDelete && (
-                      <td className="py-3 px-3 text-right">
-                        {po.status === "pending" && (
+                    <td className="py-3 px-3 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <Link
+                          href={`/purchase-orders/${po.id}/print`}
+                          title="Cetak Surat PO"
+                          className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-brand-light text-slate-600 hover:text-brand-active text-xs font-semibold inline-flex items-center gap-1 transition"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span className="hidden xl:inline">Print</span>
+                        </Link>
+                        {canDelete && po.status === "pending" && (
                           <button
                             type="button"
                             onClick={() => setDeleteTarget(po)}
+                            title="Hapus PO"
                             className="w-8 h-8 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-600 inline-flex items-center justify-center transition"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         )}
-                      </td>
-                    )}
+                      </div>
+                    </td>
                   </tr>
                 );
               })
             ) : (
               <tr>
-                <td colSpan={canDelete ? 7 : 6} className="py-10 text-center text-slate-400 text-sm">
+                <td colSpan={7} className="py-10 text-center text-slate-400 text-sm">
                   Belum ada Purchase Order di cabang ini.
                 </td>
               </tr>
@@ -267,10 +371,17 @@ export function POClient({
         </table>
       </div>
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Buat Purchase Order">
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title="Buat Purchase Order (Multi-Item)"
+        maxWidthClass="max-w-2xl"
+      >
         <form onSubmit={handleCreatePO} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Vendor *</label>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Vendor / Supplier *
+            </label>
             <select
               required
               value={vendorId}
@@ -279,63 +390,134 @@ export function POClient({
             >
               {vendors.map((v) => (
                 <option key={v.id} value={v.id}>
-                  {v.name}
+                  {v.name} {v.phone ? `(${v.phone})` : ""}
                 </option>
               ))}
             </select>
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Produk *</label>
-            <select
-              required
-              value={productId}
-              onChange={(e) => handleProductChange(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm bg-white"
-            >
-              {products.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.sku} — {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Jumlah *</label>
-              <input
-                type="number"
-                required
-                min="1"
-                value={qty}
-                onChange={(e) => setQty(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Harga Beli / Unit *
+
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-bold text-slate-700">
+                Daftar Barang yang Dipesan ({rows.length} baris)
               </label>
-              <input
-                type="number"
-                required
-                min="0"
-                step="any"
-                value={unitCost}
-                onChange={(e) => setUnitCost(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
-              />
+              <button
+                type="button"
+                onClick={addRow}
+                className="px-3 py-1.5 rounded-lg bg-brand-light text-brand-active hover:bg-brand hover:text-white text-xs font-bold transition inline-flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" /> Tambah Barang
+              </button>
+            </div>
+
+            <div className="space-y-2.5 max-h-[42vh] overflow-y-auto pr-1">
+              {rows.map((r, idx) => {
+                const lineTotal =
+                  parseThousandInput(r.qty) * parseThousandInput(r.unitCost);
+                return (
+                  <div
+                    key={r.id}
+                    className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-slate-500">
+                        Barang #{idx + 1}
+                      </span>
+                      <div className="flex items-center gap-2.5">
+                        <span className="text-xs font-extrabold text-brand-active">
+                          {fmtMoney(lineTotal, currency)}
+                        </span>
+                        {rows.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeRow(r.id)}
+                            className="w-6 h-6 rounded-md hover:bg-red-50 text-slate-400 hover:text-red-600 inline-flex items-center justify-center transition"
+                            title="Hapus baris"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                      <div className="sm:col-span-6">
+                        <label className="block text-[10.5px] font-semibold text-slate-500 mb-1">
+                          Produk *
+                        </label>
+                        <select
+                          required
+                          value={r.productId}
+                          onChange={(e) => handleRowProductChange(r.id, e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm bg-white"
+                        >
+                          {products.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.sku} — {p.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="block text-[10.5px] font-semibold text-slate-500 mb-1">
+                          Qty *
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          required
+                          placeholder="1"
+                          value={r.qty}
+                          onChange={(e) => updateRowField(r.id, "qty", e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm bg-white font-bold"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-4">
+                        <label className="block text-[10.5px] font-semibold text-slate-500 mb-1">
+                          Harga Beli / Unit ({currency}) *
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          required
+                          placeholder="0"
+                          value={r.unitCost}
+                          onChange={(e) => updateRowField(r.id, "unitCost", e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm bg-white font-semibold"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
+
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Catatan</label>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Catatan / Instruksi Pengiriman
+            </label>
             <input
               type="text"
+              placeholder="Contoh: Mohon kirim maksimal 3 hari kerja..."
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
             />
           </div>
-          <div className="flex justify-end gap-2 pt-2">
+
+          <div className="p-3.5 rounded-xl bg-brand-light/60 border border-brand/20 flex items-center justify-between gap-3">
+            <span className="text-xs font-semibold text-slate-600">
+              Total ({rows.length} barang · {draftTotals.totalQty} unit)
+            </span>
+            <span className="text-lg font-extrabold text-brand-active">
+              {fmtMoney(draftTotals.totalCost, currency)}
+            </span>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"
               onClick={() => setModalOpen(false)}

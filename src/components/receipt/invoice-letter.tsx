@@ -1,6 +1,7 @@
 "use client";
 
 import { fmtMoney, formatDate, formatDateTime, PAYMENT_LABELS } from "@/lib/format";
+import { STORE_SERVICES_TAGLINE } from "@/lib/branding";
 import { getOrderRemaining } from "@/lib/receipt";
 import { terbilangRupiah } from "@/lib/terbilang";
 import type {
@@ -61,8 +62,11 @@ export function InvoiceLetter({
           <img
             src="/logo-in-tech.png"
             alt={settings.store_name}
-            className="h-12 sm:h-14 w-auto object-contain mb-1.5"
+            className="h-12 sm:h-14 w-auto object-contain mb-1"
           />
+          <p className="text-[10px] font-bold text-slate-600 tracking-wide leading-snug max-w-md mb-1">
+            {STORE_SERVICES_TAGLINE}
+          </p>
           {branch?.name && (
             <p className="text-xs font-semibold text-slate-700 mt-0.5">{branch.name}</p>
           )}

@@ -91,3 +91,53 @@ export function parseThousandInput(value: string): number {
   const digits = value.replace(/\D/g, "");
   return digits ? Number(digits) : 0;
 }
+
+/**
+ * Sanitasi input angka desimal (mis. jumlah hari kerja: "1.5" atau "2").
+ * Menghilangkan nol di depan kecuali "0.x", mendukung koma sebagai desimal.
+ */
+export function sanitizeDecimalInput(value: string): string {
+  const normalized = value.replace(",", ".").replace(/[^0-9.]/g, "");
+  const parts = normalized.split(".");
+  const intRaw = parts[0] ?? "";
+  const intPart = intRaw.replace(/^0+(?=\d)/, "");
+  if (parts.length > 1) {
+    const decPart = parts.slice(1).join("").slice(0, 2);
+    return `${intPart || "0"}.${decPart}`;
+  }
+  return intPart;
+}
+
+export function parseDecimalInput(value: string): number {
+  const cleaned = sanitizeDecimalInput(value);
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : 0;
+}
+
+export function formatDays(days: number): string {
+  const n = Number(days) || 0;
+  return Number.isInteger(n) ? String(n) : n.toLocaleString("id-ID", { maximumFractionDigits: 2 });
+}
+
+export const QUOTATION_STATUS_LABELS: Record<string, string> = {
+  draft: "Draft",
+  sent: "Terkirim",
+  approved: "Disetujui",
+  rejected: "Ditolak",
+  converted: "Jadi Nota",
+};
+
+export const MONTH_NAMES_ID = [
+  "Januari",
+  "Februari",
+  "Maret",
+  "April",
+  "Mei",
+  "Juni",
+  "Juli",
+  "Agustus",
+  "September",
+  "Oktober",
+  "November",
+  "Desember",
+];

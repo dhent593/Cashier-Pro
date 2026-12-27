@@ -58,7 +58,14 @@ export function DatabaseManager() {
   const [checkingCounts, setCheckingCounts] = useState(false);
   const [purgePreview, setPurgePreview] = useState<{
     confirmToken: string;
-    counts: { sales_orders: number; purchase_orders: number; stock_movements: number };
+    counts: {
+      sales_orders: number;
+      unpaid_tempo_orders?: number;
+      purchase_orders: number;
+      stock_movements: number;
+      quotations?: number;
+      payroll_records?: number;
+    };
   } | null>(null);
   const [purgeModalOpen, setPurgeModalOpen] = useState(false);
   const [purgeConfirmText, setPurgeConfirmText] = useState("");
@@ -142,7 +149,7 @@ export function DatabaseManager() {
         toast.error(json.error || "Gagal menghapus data periode.");
       } else {
         toast.success(
-          `Berhasil menghapus ${json.deleted.sales_orders} penjualan, ${json.deleted.purchase_orders} PO, dan ${json.deleted.stock_movements} mutasi stok.`
+          `Berhasil menghapus ${json.deleted.sales_orders} penjualan, ${json.deleted.purchase_orders} PO, ${json.deleted.quotations ?? 0} penawaran, ${json.deleted.payroll_records ?? 0} slip gaji, dan ${json.deleted.stock_movements} mutasi stok.`
         );
         setPurgeModalOpen(false);
         setPurgePreview(null);
@@ -410,15 +417,25 @@ export function DatabaseManager() {
               <p>
                 {purgePreview.counts.sales_orders} Transaksi Penjualan ·{" "}
                 {purgePreview.counts.purchase_orders} PO ·{" "}
+                {purgePreview.counts.quotations ?? 0} Penawaran ·{" "}
+                {purgePreview.counts.payroll_records ?? 0} Slip Gaji ·{" "}
                 {purgePreview.counts.stock_movements} Mutasi Stok
               </p>
+              {(purgePreview.counts.unpaid_tempo_orders ?? 0) > 0 && (
+                <p className="text-red-700 font-bold mt-1">
+                  Perhatian: terdapat {purgePreview.counts.unpaid_tempo_orders} nota tempo
+                  yang belum lunas pada periode ini!
+                </p>
+              )}
             </div>
             <button
               type="button"
               disabled={
                 purgePreview.counts.sales_orders === 0 &&
                 purgePreview.counts.purchase_orders === 0 &&
-                purgePreview.counts.stock_movements === 0
+                purgePreview.counts.stock_movements === 0 &&
+                (purgePreview.counts.quotations ?? 0) === 0 &&
+                (purgePreview.counts.payroll_records ?? 0) === 0
               }
               onClick={() => setPurgeModalOpen(true)}
               className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition shrink-0 disabled:opacity-40"

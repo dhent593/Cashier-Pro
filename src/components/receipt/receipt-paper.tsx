@@ -1,6 +1,7 @@
 "use client";
 
 import { fmtMoney, formatDate, formatDateTime, PAYMENT_LABELS } from "@/lib/format";
+import { STORE_SERVICES_TAGLINE } from "@/lib/branding";
 import { getOrderRemaining } from "@/lib/receipt";
 import type {
   PaperSize,
@@ -41,6 +42,9 @@ export function ReceiptPaper({
         <h2 className="font-extrabold text-sm tracking-wide uppercase">
           {settings.store_name}
         </h2>
+        <p className="text-[8.5px] font-semibold tracking-tight leading-tight mt-0.5 mb-1 break-words">
+          {STORE_SERVICES_TAGLINE}
+        </p>
         {branch?.name && <p className="font-semibold">{branch.name}</p>}
         {branch?.address && <p className="text-[10px]">{branch.address}</p>}
         {branch?.phone && <p className="text-[10px]">Telp: {branch.phone}</p>}

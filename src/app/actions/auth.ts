@@ -30,10 +30,21 @@ export async function setActiveBranchAction(branchId: string) {
     return { error: "Hanya Owner yang dapat berpindah cabang." };
   }
 
+  const { data: branch } = await supabase
+    .from("branches")
+    .select("id")
+    .eq("id", branchId)
+    .maybeSingle();
+
+  if (!branch) {
+    return { error: "Cabang tidak valid atau tidak ditemukan." };
+  }
+
   const cookieStore = await cookies();
-  cookieStore.set("active_branch_id", branchId, {
+  cookieStore.set("active_branch_id", branch.id, {
     httpOnly: true,
     sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
     path: "/",
     maxAge: 60 * 60 * 24 * 30,
   });

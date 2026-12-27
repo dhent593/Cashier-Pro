@@ -11,8 +11,8 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: {
-    default: "CashierPro-POS",
-    template: "CashierPro-%s",
+    default: "In-Tech Management",
+    template: "In-Tech Management-%s",
   },
   description:
     "Sistem kasir (POS) dan manajemen inventori multi-cabang terpadu dengan Next.js dan Supabase.",

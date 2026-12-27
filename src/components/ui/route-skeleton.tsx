@@ -90,8 +90,12 @@ export function RouteSkeleton({ href = "/" }: RouteSkeletonProps) {
     );
   }
 
-  // Input Barang & Buat Nota (full-width 2 kolom)
-  if (path === "/receipts/new" || path === "/inventory/new") {
+  // Input Barang, Buat Nota & Buat Penawaran (full-width 2 kolom)
+  if (
+    path === "/receipts/new" ||
+    path === "/inventory/new" ||
+    path === "/quotations/new"
+  ) {
     return (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 md:h-full animate-pulse">
         <div className="lg:col-span-7 xl:col-span-8 bg-white rounded-2xl shadow-card p-5 space-y-4">
@@ -166,8 +170,12 @@ export function RouteSkeleton({ href = "/" }: RouteSkeletonProps) {
     );
   }
 
-  // Inventory & Receivables (KPI + Table) or default table pages (Sales, Customers, Vendors, PO, Users)
-  const showKpis = path === "/inventory" || path === "/receivables";
+  // Inventory, Receivables, Quotations & Payroll (KPI + Table) or default table pages
+  const showKpis =
+    path === "/inventory" ||
+    path === "/receivables" ||
+    path === "/quotations" ||
+    path === "/payroll";
   return (
     <div className="flex flex-col gap-5 md:h-full md:min-h-0 animate-pulse">
       {showKpis && (

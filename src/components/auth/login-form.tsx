@@ -51,7 +51,13 @@ export function LoginForm({ configured }: { configured: boolean }) {
       }
 
       toast.success(`Selamat datang, ${profile.full_name}!`);
-      router.replace(nextPath.startsWith("/") ? nextPath : "/");
+      const safeNext =
+        nextPath.startsWith("/") &&
+        !nextPath.startsWith("//") &&
+        !nextPath.startsWith("/\\")
+          ? nextPath
+          : "/";
+      router.replace(safeNext);
     } catch {
       toast.error("Terjadi gangguan saat login. Coba lagi.");
       setLoading(false);

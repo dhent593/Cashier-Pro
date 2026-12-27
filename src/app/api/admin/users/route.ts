@@ -160,6 +160,23 @@ export async function PATCH(request: Request) {
         { status: 403 }
       );
     }
+    if (data.branch_id !== undefined && data.branch_id !== caller.branch_id) {
+      return NextResponse.json(
+        { error: "Admin tidak dapat memindahkan karyawan ke cabang lain." },
+        { status: 403 }
+      );
+    }
+  }
+
+  // Pastikan jika role diturunkan dari owner ke non-owner, branch_id wajib tersedia
+  const nextRole = data.role ?? target.role;
+  const nextBranchId =
+    nextRole === "owner" ? null : (data.branch_id ?? target.branch_id);
+  if (nextRole !== "owner" && !nextBranchId) {
+    return NextResponse.json(
+      { error: "Akun selain Owner wajib ditempatkan pada salah satu cabang." },
+      { status: 400 }
+    );
   }
 
   // Cegah menonaktifkan diri sendiri

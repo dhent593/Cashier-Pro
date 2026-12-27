@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, isAdminKeyConfigured } from "@/lib/supabase/admin";
 
 function getPeriodRange(mode: string, year: number, month: number) {
-  if (mode === "month" && year >= 2000 && month >= 1 && month <= 12) {
+  if (mode === "month" && Number.isInteger(year) && year >= 2000 && year <= 2100 && Number.isInteger(month) && month >= 1 && month <= 12) {
     const start = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0));
     const end = new Date(Date.UTC(year, month, 1, 0, 0, 0));
     return {
@@ -12,7 +12,7 @@ function getPeriodRange(mode: string, year: number, month: number) {
       confirmToken: `HAPUS ${year}-${String(month).padStart(2, "0")}`,
     };
   }
-  if (mode === "year" && year >= 2000) {
+  if (mode === "year" && Number.isInteger(year) && year >= 2000 && year <= 2100) {
     const start = new Date(Date.UTC(year, 0, 1, 0, 0, 0));
     const end = new Date(Date.UTC(year + 1, 0, 1, 0, 0, 0));
     return {
@@ -72,12 +72,27 @@ export async function GET(request: Request) {
   }
 
   const admin = createAdminClient();
-  const [salesRes, poRes, movRes] = await Promise.all([
+  let payrollCountQuery = admin
+    .from("payroll_records")
+    .select("id", { count: "exact", head: true })
+    .eq("period_year", year);
+  if (mode === "month") {
+    payrollCountQuery = payrollCountQuery.eq("period_month", month);
+  }
+
+  const [salesRes, unpaidTempoRes, poRes, movRes, quoRes, payRecRes] = await Promise.all([
     admin
       .from("sales_orders")
       .select("id", { count: "exact", head: true })
       .gte("created_at", range.startIso)
       .lt("created_at", range.endIso),
+    admin
+      .from("sales_orders")
+      .select("id", { count: "exact", head: true })
+      .gte("created_at", range.startIso)
+      .lt("created_at", range.endIso)
+      .neq("status", "void")
+      .in("payment_status", ["unpaid", "partial"]),
     admin
       .from("purchase_orders")
       .select("id", { count: "exact", head: true })
@@ -88,14 +103,23 @@ export async function GET(request: Request) {
       .select("id", { count: "exact", head: true })
       .gte("created_at", range.startIso)
       .lt("created_at", range.endIso),
+    admin
+      .from("quotations")
+      .select("id", { count: "exact", head: true })
+      .gte("created_at", range.startIso)
+      .lt("created_at", range.endIso),
+    payrollCountQuery,
   ]);
 
   return NextResponse.json({
     confirmToken: range.confirmToken,
     counts: {
       sales_orders: salesRes.count ?? 0,
+      unpaid_tempo_orders: unpaidTempoRes.error ? 0 : (unpaidTempoRes.count ?? 0),
       purchase_orders: poRes.count ?? 0,
       stock_movements: movRes.count ?? 0,
+      quotations: quoRes.error ? 0 : (quoRes.count ?? 0),
+      payroll_records: payRecRes.error ? 0 : (payRecRes.count ?? 0),
     },
   });
 }
@@ -132,7 +156,20 @@ export async function POST(request: Request) {
       );
     }
 
-    const [delSales, delPo, delMov] = await Promise.all([
+    let delPayrollQuery = admin
+      .from("payroll_records")
+      .delete({ count: "exact" })
+      .eq("period_year", year);
+    if (mode === "month") {
+      delPayrollQuery = delPayrollQuery.eq("period_month", month);
+    }
+
+    const [delQuo, delSales, delPo, delMov, delPayroll] = await Promise.all([
+      admin
+        .from("quotations")
+        .delete({ count: "exact" })
+        .gte("created_at", range.startIso)
+        .lt("created_at", range.endIso),
       admin
         .from("sales_orders")
         .delete({ count: "exact" })
@@ -148,9 +185,16 @@ export async function POST(request: Request) {
         .delete({ count: "exact" })
         .gte("created_at", range.startIso)
         .lt("created_at", range.endIso),
+      delPayrollQuery,
     ]);
 
-    const firstErr = delSales.error || delPo.error || delMov.error;
+    const firstErr =
+      delSales.error ||
+      delPo.error ||
+      delMov.error ||
+      (delQuo.error?.code !== "PGRST205" ? delQuo.error : null) ||
+      (delPayroll.error?.code !== "PGRST205" ? delPayroll.error : null);
+
     if (firstErr) {
       return NextResponse.json({ error: firstErr.message }, { status: 500 });
     }
@@ -161,6 +205,8 @@ export async function POST(request: Request) {
         sales_orders: delSales.count ?? 0,
         purchase_orders: delPo.count ?? 0,
         stock_movements: delMov.count ?? 0,
+        quotations: delQuo.error ? 0 : (delQuo.count ?? 0),
+        payroll_records: delPayroll.error ? 0 : (delPayroll.count ?? 0),
       },
     });
   }
@@ -176,10 +222,14 @@ export async function POST(request: Request) {
       );
     }
 
-    // Hapus data operasional berurutan (anak ke induk; selalu aman dengan akun owner tetap utuh!)
+    // Hapus data operasional berurutan (anak ke induk; akun owner tetap utuh)
     const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 
     const ops = [
+      admin.from("quotation_items").delete().neq("id", NIL_UUID),
+      admin.from("quotations").delete().neq("id", NIL_UUID),
+      admin.from("payroll_items").delete().neq("id", NIL_UUID),
+      admin.from("payroll_records").delete().neq("id", NIL_UUID),
       admin.from("order_payments").delete().neq("id", NIL_UUID),
       admin.from("sales_order_items").delete().neq("id", NIL_UUID),
       admin.from("sales_orders").delete().neq("id", NIL_UUID),
@@ -197,6 +247,7 @@ export async function POST(request: Request) {
 
     if (includeMaster) {
       const masterOps = [
+        admin.from("employee_salary_configs").delete().neq("profile_id", NIL_UUID),
         admin.from("branch_stocks").delete().neq("branch_id", NIL_UUID),
         admin.from("products").delete().neq("id", NIL_UUID),
         admin.from("categories").delete().neq("id", NIL_UUID),
@@ -205,7 +256,7 @@ export async function POST(request: Request) {
       ];
       for (const op of masterOps) {
         const { error } = await op;
-        if (error) {
+        if (error && error.code !== "PGRST205") {
           return NextResponse.json({ error: error.message }, { status: 500 });
         }
       }

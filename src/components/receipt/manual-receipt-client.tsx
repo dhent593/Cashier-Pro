@@ -40,6 +40,13 @@ interface ManualReceiptClientProps {
   defaultTaxRate: number;
 }
 
+function getTodayDateInput(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+    d.getDate()
+  ).padStart(2, "0")}`;
+}
+
 export function ManualReceiptClient({
   customers: initialCustomers,
   products,
@@ -51,6 +58,7 @@ export function ManualReceiptClient({
   const router = useRouter();
   const [customers, setCustomers] = useState<Customer[]>(initialCustomers);
   const [customerId, setCustomerId] = useState("");
+  const [invoiceDate, setInvoiceDate] = useState(getTodayDateInput);
   const [custModalOpen, setCustModalOpen] = useState(false);
   const [custForm, setCustForm] = useState({
     name: "",
@@ -84,12 +92,12 @@ export function ManualReceiptClient({
   const computedDueDate = useMemo(() => {
     if (customDueDate) return customDueDate;
     const days = Math.max(0, Math.floor(Number(dueDays) || 0));
-    const d = new Date();
-    d.setDate(d.getDate() + days);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-      d.getDate()
+    const base = invoiceDate ? new Date(`${invoiceDate}T00:00:00`) : new Date();
+    base.setDate(base.getDate() + days);
+    return `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, "0")}-${String(
+      base.getDate()
     ).padStart(2, "0")}`;
-  }, [dueDays, customDueDate]);
+  }, [dueDays, customDueDate, invoiceDate]);
 
   const totals = useMemo(() => {
     let subTotal = 0;
@@ -236,15 +244,30 @@ export function ManualReceiptClient({
       })),
       p_notes: notes.trim(),
       p_is_manual_receipt: true,
-      p_due_days:
-        isTempo && !customDueDate ? Math.max(0, Math.floor(Number(dueDays) || 7)) : null,
-      p_due_date: isTempo && customDueDate ? customDueDate : null,
+      p_due_days: isTempo && !customDueDate ? Math.max(0, Math.floor(Number(dueDays) || 7)) : null,
+      p_due_date: isTempo ? computedDueDate : null,
     });
 
     if (error || !data) {
       toast.error(error?.message || "Gagal membuat nota.");
       setSaving(false);
       return;
+    }
+
+    // Jika tanggal nota berbeda dari hari ini, sinkronkan created_at melalui API server
+    if (invoiceDate && invoiceDate !== getTodayDateInput()) {
+      const dateRes = await fetch("/api/receipts/date", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId: data.id, orderDate: invoiceDate }),
+      });
+      if (!dateRes.ok) {
+        const errJson = await dateRes.json().catch(() => null);
+        toast.warning(
+          errJson?.error ||
+            "Nota tersimpan, tetapi tanggal nota gagal disesuaikan ke tanggal pilihan."
+        );
+      }
     }
 
     toast.success(`Nota ${data.invoice_number} berhasil dibuat!`);
@@ -286,16 +309,30 @@ export function ManualReceiptClient({
               </button>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                Pelanggan {isTempo ? "(Disarankan pilih pelanggan)" : ""}
-              </label>
-              <CustomerPicker
-                customers={customers}
-                value={customerId}
-                onChange={setCustomerId}
-                onQuickAdd={() => setCustModalOpen(true)}
-              />
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+              <div className="md:col-span-8">
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  Pelanggan {isTempo ? "(Disarankan pilih pelanggan)" : ""}
+                </label>
+                <CustomerPicker
+                  customers={customers}
+                  value={customerId}
+                  onChange={setCustomerId}
+                  onQuickAdd={() => setCustModalOpen(true)}
+                />
+              </div>
+              <div className="md:col-span-4">
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  Tanggal Nota
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={invoiceDate}
+                  onChange={(e) => setInvoiceDate(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/25"
+                />
+              </div>
             </div>
           </div>
 

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Plus, Printer, Trash2 } from "lucide-react";
+import { AlertCircle, ArrowRight, Plus, Printer, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -42,7 +42,7 @@ interface POClientProps {
 
 export function POClient({
   initialPOs,
-  vendors,
+  vendors: initialVendors,
   products,
   activeBranchId,
   activeBranchName,
@@ -54,8 +54,18 @@ export function POClient({
   const canDelete = ["owner", "admin"].includes(role);
 
   const [pos, setPos] = useState<PurchaseOrder[]>(initialPOs);
+  const [vendors, setVendors] = useState<Vendor[]>(initialVendors);
   const [modalOpen, setModalOpen] = useState(false);
-  const [vendorId, setVendorId] = useState(vendors[0]?.id ?? "");
+  const [vendorModalOpen, setVendorModalOpen] = useState(false);
+  const [vendorForm, setVendorForm] = useState({
+    name: "",
+    contact_person: "",
+    phone: "",
+    email: "",
+    address: "",
+  });
+  const [savingVendor, setSavingVendor] = useState(false);
+  const [vendorId, setVendorId] = useState(initialVendors[0]?.id ?? "");
   const [rows, setRows] = useState<PODraftRow[]>(() => [
     {
       id: "row-1",
@@ -71,6 +81,15 @@ export function POClient({
   const [deleteTarget, setDeleteTarget] = useState<PurchaseOrder | null>(null);
 
   const openCreateModal = () => {
+    if (!products.length) {
+      toast.warning("Tambahkan barang terlebih dahulu di menu Input Barang sebelum membuat PO.");
+      return;
+    }
+    if (!vendors.length) {
+      toast.info("Belum ada vendor. Tambahkan vendor baru terlebih dahulu.");
+      setVendorModalOpen(true);
+      return;
+    }
     setVendorId(vendors[0]?.id ?? "");
     setRows([
       {
@@ -82,6 +101,47 @@ export function POClient({
     ]);
     setNotes("");
     setModalOpen(true);
+  };
+
+  const handleQuickVendor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingVendor(true);
+    const supabase = createClient();
+    const { data, error } = await supabase
+      .from("vendors")
+      .insert({
+        name: vendorForm.name.trim(),
+        contact_person: vendorForm.contact_person.trim(),
+        phone: vendorForm.phone.trim(),
+        email: vendorForm.email.trim(),
+        address: vendorForm.address.trim(),
+      })
+      .select("*")
+      .single();
+
+    if (error || !data) {
+      toast.error(error?.message || "Gagal menambahkan vendor.");
+    } else {
+      const createdVendor = data as Vendor;
+      setVendors((prev) => [...prev, createdVendor].sort((a, b) => a.name.localeCompare(b.name)));
+      setVendorId(createdVendor.id);
+      setVendorForm({ name: "", contact_person: "", phone: "", email: "", address: "" });
+      setVendorModalOpen(false);
+      toast.success(`Vendor "${createdVendor.name}" ditambahkan & dipilih!`);
+      if (!modalOpen && products.length > 0) {
+        setRows([
+          {
+            id: `row-${Date.now()}`,
+            productId: products[0]?.id ?? "",
+            qty: "10",
+            unitCost: formatThousandInput(String(Math.round(products[0]?.cost_price ?? 0))),
+          },
+        ]);
+        setNotes("");
+        setModalOpen(true);
+      }
+    }
+    setSavingVendor(false);
   };
 
   const addRow = () => {
@@ -272,12 +332,45 @@ export function POClient({
         <button
           type="button"
           onClick={openCreateModal}
-          disabled={!vendors.length || !products.length}
-          className="px-4 py-2.5 rounded-xl bg-brand hover:bg-brand-dark text-white text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2 disabled:opacity-50"
+          className="px-4 py-2.5 rounded-xl bg-brand hover:bg-brand-dark text-white text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2 shrink-0"
         >
           <Plus className="w-4 h-4" /> Buat PO
         </button>
       </div>
+
+      {(!vendors.length || !products.length) && (
+        <div className="mb-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
+          <div className="flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+            <span>
+              {!vendors.length && !products.length
+                ? "Belum ada data Vendor dan Produk aktif untuk membuat Purchase Order."
+                : !vendors.length
+                ? "Belum ada data Vendor. Tambahkan minimal 1 vendor agar dapat membuat Purchase Order."
+                : "Belum ada data Produk aktif. Tambahkan minimal 1 barang terlebih dahulu."}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {!vendors.length && (
+              <button
+                type="button"
+                onClick={() => setVendorModalOpen(true)}
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold transition"
+              >
+                + Tambah Vendor
+              </button>
+            )}
+            {!products.length && (
+              <Link
+                href="/inventory/new"
+                className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-800 font-bold hover:bg-amber-100 transition"
+              >
+                Input Barang →
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="flex-1 min-h-0 overflow-auto max-h-[65vh] md:max-h-none">
         <table className="w-full text-left border-collapse min-w-[760px]">
@@ -379,9 +472,18 @@ export function POClient({
       >
         <form onSubmit={handleCreatePO} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Vendor / Supplier *
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-semibold text-slate-600">
+                Vendor / Supplier *
+              </label>
+              <button
+                type="button"
+                onClick={() => setVendorModalOpen(true)}
+                className="text-[11px] font-bold text-brand hover:underline"
+              >
+                + Tambah Vendor Baru
+              </button>
+            </div>
             <select
               required
               value={vendorId}
@@ -531,6 +633,94 @@ export function POClient({
               className="px-5 py-2 rounded-xl text-sm font-semibold bg-brand hover:bg-brand-dark text-white disabled:opacity-60"
             >
               {saving ? "Menyimpan..." : "Simpan PO"}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={vendorModalOpen}
+        onClose={() => setVendorModalOpen(false)}
+        title="Tambah Vendor Baru"
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleQuickVendor} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Nama Vendor / Supplier *
+            </label>
+            <input
+              type="text"
+              required
+              autoFocus
+              placeholder="Contoh: PT Distributor Teknologi Jaya"
+              value={vendorForm.name}
+              onChange={(e) => setVendorForm({ ...vendorForm, name: e.target.value })}
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Kontak Person
+              </label>
+              <input
+                type="text"
+                placeholder="Contoh: Budi Santoso"
+                value={vendorForm.contact_person}
+                onChange={(e) =>
+                  setVendorForm({ ...vendorForm, contact_person: e.target.value })
+                }
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                No. HP / WA
+              </label>
+              <input
+                type="text"
+                placeholder="Contoh: 081234567890"
+                value={vendorForm.phone}
+                onChange={(e) => setVendorForm({ ...vendorForm, phone: e.target.value })}
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Email</label>
+            <input
+              type="email"
+              placeholder="Contoh: sales@vendor.com"
+              value={vendorForm.email}
+              onChange={(e) => setVendorForm({ ...vendorForm, email: e.target.value })}
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Alamat</label>
+            <input
+              type="text"
+              placeholder="Contoh: Jl. Magelang No. 20, Yogyakarta"
+              value={vendorForm.address}
+              onChange={(e) => setVendorForm({ ...vendorForm, address: e.target.value })}
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setVendorModalOpen(false)}
+              className="px-4 py-2 rounded-xl text-sm font-medium bg-slate-100"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={savingVendor}
+              className="px-5 py-2 rounded-xl text-sm font-semibold bg-brand hover:bg-brand-dark text-white disabled:opacity-60"
+            >
+              {savingVendor ? "Menyimpan..." : "Simpan & Pilih"}
             </button>
           </div>
         </form>

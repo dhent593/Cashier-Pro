@@ -57,9 +57,12 @@ export function InvoiceLetter({
       {/* Kop Surat */}
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b-2 border-slate-800">
         <div>
-          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 uppercase">
-            {settings.store_name}
-          </h1>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/logo-in-tech.png"
+            alt={settings.store_name}
+            className="h-12 sm:h-14 w-auto object-contain mb-1.5"
+          />
           {branch?.name && (
             <p className="text-xs font-semibold text-slate-700 mt-0.5">{branch.name}</p>
           )}
@@ -332,7 +335,14 @@ export function InvoiceLetter({
         </div>
         <div>
           <p className="text-slate-600">Hormat Kami,</p>
-          <div className="h-16" />
+          <div className="h-16 flex items-end justify-center my-0.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/tandatangan.png"
+              alt={`Tanda tangan ${order.cashier_name_snapshot}`}
+              className="h-16 w-auto max-w-[160px] object-contain mix-blend-multiply"
+            />
+          </div>
           <p className="font-bold text-slate-800 border-t border-slate-400 pt-1.5 inline-block min-w-[160px]">
             {order.cashier_name_snapshot}
           </p>

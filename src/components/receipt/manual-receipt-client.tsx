@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
-import { fmtMoney, formatDate } from "@/lib/format";
+import { fmtMoney, formatDate, formatThousandInput, parseThousandInput } from "@/lib/format";
 import { CustomerPicker } from "@/components/customers/customer-picker";
 import { Modal } from "@/components/ui/modal";
 import type { CurrencySymbol, Customer, PaymentMethod, Product } from "@/types/database";
@@ -96,9 +96,9 @@ export function ManualReceiptClient({
     let discountTotal = 0;
     let taxTotal = 0;
     for (const it of items) {
-      const price = Math.max(0, Number(it.unit_price) || 0);
-      const disc = Math.min(price, Math.max(0, Number(it.discount_per_unit) || 0));
-      const qty = Math.max(0, Math.floor(Number(it.qty) || 0));
+      const price = parseThousandInput(it.unit_price);
+      const disc = Math.min(price, parseThousandInput(it.discount_per_unit));
+      const qty = parseThousandInput(it.qty);
       const taxRate = Math.min(100, Math.max(0, Number(it.tax_rate) || 0));
       const base = (price - disc) * qty;
       subTotal += base;
@@ -107,10 +107,10 @@ export function ManualReceiptClient({
     }
     const grandTotal = subTotal + taxTotal;
     const paidVal = isTempo
-      ? Math.max(0, Number(amountPaid) || 0)
+      ? parseThousandInput(amountPaid)
       : amountPaid === ""
       ? grandTotal
-      : Math.max(0, Number(amountPaid) || 0);
+      : parseThousandInput(amountPaid);
     const remaining = isTempo ? Math.max(0, grandTotal - paidVal) : 0;
     const shortfall = Math.max(0, grandTotal - paidVal);
     const overpaid = Math.max(0, paidVal - grandTotal);
@@ -124,7 +124,7 @@ export function ManualReceiptClient({
       shortfall,
       overpaid,
       change: isTempo ? 0 : overpaid,
-      itemCount: items.reduce((s, it) => s + Math.max(0, Math.floor(Number(it.qty) || 0)), 0),
+      itemCount: items.reduce((s, it) => s + parseThousandInput(it.qty), 0),
     };
   }, [items, amountPaid, isTempo]);
 
@@ -157,7 +157,7 @@ export function ManualReceiptClient({
           product_id: prod.id,
           name: prod.name,
           sku: prod.sku,
-          unit_price: String(prod.selling_price),
+          unit_price: formatThousandInput(String(Math.round(prod.selling_price))),
         };
       })
     );
@@ -204,7 +204,7 @@ export function ManualReceiptClient({
       toast.error("Tidak ada cabang aktif.");
       return;
     }
-    const validItems = items.filter((it) => it.name.trim() && Number(it.qty) > 0);
+    const validItems = items.filter((it) => it.name.trim() && parseThousandInput(it.qty) > 0);
     if (!validItems.length) {
       toast.warning("Isi minimal 1 item nota dengan nama dan qty > 0.");
       return;
@@ -229,9 +229,9 @@ export function ManualReceiptClient({
         product_id: it.product_id,
         name: it.name.trim(),
         sku: it.sku.trim() || "MANUAL",
-        unit_price: Math.max(0, Number(it.unit_price) || 0),
-        discount_per_unit: Math.max(0, Number(it.discount_per_unit) || 0),
-        qty: Math.max(1, Math.floor(Number(it.qty) || 1)),
+        unit_price: parseThousandInput(it.unit_price),
+        discount_per_unit: parseThousandInput(it.discount_per_unit),
+        qty: Math.max(1, parseThousandInput(it.qty)),
         tax_rate: Math.min(100, Math.max(0, Number(it.tax_rate) || 0)),
       })),
       p_notes: notes.trim(),
@@ -302,9 +302,9 @@ export function ManualReceiptClient({
           {/* Scrollable Item List */}
           <div className="flex-1 min-h-0 overflow-y-auto max-h-[55vh] md:max-h-none p-4 sm:p-5 space-y-3">
             {items.map((it, idx) => {
-              const price = Math.max(0, Number(it.unit_price) || 0);
-              const disc = Math.min(price, Math.max(0, Number(it.discount_per_unit) || 0));
-              const qty = Math.max(0, Math.floor(Number(it.qty) || 0));
+              const price = parseThousandInput(it.unit_price);
+              const disc = Math.min(price, parseThousandInput(it.discount_per_unit));
+              const qty = parseThousandInput(it.qty);
               const taxRate = Math.min(100, Math.max(0, Number(it.tax_rate) || 0));
               const lineBase = (price - disc) * qty;
               const lineTotal = lineBase + Math.round(lineBase * (taxRate / 100) * 100) / 100;
@@ -368,24 +368,30 @@ export function ManualReceiptClient({
                     <label className="text-[11px] font-semibold text-slate-500">
                       Harga ({currency})
                       <input
-                        type="number"
-                        min="0"
-                        step="any"
+                        type="text"
+                        inputMode="numeric"
                         readOnly={Boolean(it.product_id)}
+                        placeholder="0"
                         value={it.unit_price}
-                        onChange={(e) => updateRow(it.id, "unit_price", e.target.value)}
+                        onChange={(e) =>
+                          updateRow(it.id, "unit_price", formatThousandInput(e.target.value))
+                        }
                         className="mt-1 w-full px-3 py-2 rounded-lg border border-slate-200 text-xs sm:text-sm bg-white font-semibold text-slate-800 read-only:bg-slate-100"
                       />
                     </label>
                     <label className="text-[11px] font-semibold text-slate-500">
                       Diskon/unit
                       <input
-                        type="number"
-                        min="0"
-                        step="any"
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="0"
                         value={it.discount_per_unit}
                         onChange={(e) =>
-                          updateRow(it.id, "discount_per_unit", e.target.value)
+                          updateRow(
+                            it.id,
+                            "discount_per_unit",
+                            formatThousandInput(e.target.value)
+                          )
                         }
                         className="mt-1 w-full px-3 py-2 rounded-lg border border-slate-200 text-xs sm:text-sm bg-white text-slate-800"
                       />
@@ -393,10 +399,13 @@ export function ManualReceiptClient({
                     <label className="text-[11px] font-semibold text-slate-500">
                       Qty
                       <input
-                        type="number"
-                        min="1"
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="1"
                         value={it.qty}
-                        onChange={(e) => updateRow(it.id, "qty", e.target.value)}
+                        onChange={(e) =>
+                          updateRow(it.id, "qty", formatThousandInput(e.target.value))
+                        }
                         className="mt-1 w-full px-3 py-2 rounded-lg border border-slate-200 text-xs sm:text-sm bg-white font-bold text-slate-800"
                       />
                     </label>
@@ -500,11 +509,11 @@ export function ManualReceiptClient({
                   <label className="text-[10.5px] font-semibold text-amber-900">
                     Custom Hari
                     <input
-                      type="number"
-                      min={0}
+                      type="text"
+                      inputMode="numeric"
                       value={dueDays}
                       onChange={(e) => {
-                        setDueDays(e.target.value);
+                        setDueDays(e.target.value.replace(/\D/g, "").replace(/^0+(?=\d)/, ""));
                         setCustomDueDate("");
                       }}
                       className="mt-1 w-full px-3 py-2 rounded-xl border border-amber-200 bg-white text-xs font-bold"
@@ -542,7 +551,9 @@ export function ManualReceiptClient({
                       <button
                         type="button"
                         onClick={() =>
-                          setAmountPaid(String(Math.round(totals.grandTotal / 2)))
+                          setAmountPaid(
+                            formatThousandInput(String(Math.round(totals.grandTotal / 2)))
+                          )
                         }
                         className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700"
                       >
@@ -553,7 +564,9 @@ export function ManualReceiptClient({
                     <button
                       type="button"
                       onClick={() =>
-                        setAmountPaid(String(Math.round(totals.grandTotal)))
+                        setAmountPaid(
+                          formatThousandInput(String(Math.round(totals.grandTotal)))
+                        )
                       }
                       className="px-2.5 py-1 rounded-lg bg-brand-light hover:bg-brand text-[11px] font-bold text-brand-active hover:text-white transition"
                     >
@@ -568,12 +581,15 @@ export function ManualReceiptClient({
                   {currency}
                 </span>
                 <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  placeholder={isTempo ? "0" : String(Math.round(totals.grandTotal))}
+                  type="text"
+                  inputMode="numeric"
+                  placeholder={
+                    isTempo
+                      ? "0"
+                      : formatThousandInput(String(Math.round(totals.grandTotal)))
+                  }
                   value={amountPaid}
-                  onChange={(e) => setAmountPaid(e.target.value)}
+                  onChange={(e) => setAmountPaid(formatThousandInput(e.target.value))}
                   className={`w-full pl-12 pr-4 py-3 rounded-xl border-2 text-2xl sm:text-3xl font-extrabold tracking-tight focus:outline-none focus:ring-2 transition ${
                     totals.shortfall > 0 && !isTempo
                       ? "border-red-300 bg-red-50/40 text-red-700 focus:ring-red-200"

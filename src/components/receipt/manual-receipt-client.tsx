@@ -16,6 +16,8 @@ import {
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { fmtMoney, formatDate } from "@/lib/format";
+import { CustomerPicker } from "@/components/customers/customer-picker";
+import { Modal } from "@/components/ui/modal";
 import type { CurrencySymbol, Customer, PaymentMethod, Product } from "@/types/database";
 
 interface ManualItem {
@@ -39,7 +41,7 @@ interface ManualReceiptClientProps {
 }
 
 export function ManualReceiptClient({
-  customers,
+  customers: initialCustomers,
   products,
   activeBranchId,
   activeBranchName,
@@ -47,7 +49,16 @@ export function ManualReceiptClient({
   defaultTaxRate,
 }: ManualReceiptClientProps) {
   const router = useRouter();
+  const [customers, setCustomers] = useState<Customer[]>(initialCustomers);
   const [customerId, setCustomerId] = useState("");
+  const [custModalOpen, setCustModalOpen] = useState(false);
+  const [custForm, setCustForm] = useState({
+    name: "",
+    phone: "",
+    email: "",
+    address: "",
+  });
+  const [savingCust, setSavingCust] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
   const [dueDays, setDueDays] = useState("14");
   const [customDueDate, setCustomDueDate] = useState("");
@@ -160,6 +171,33 @@ export function ManualReceiptClient({
     setItems((prev) => (prev.length > 1 ? prev.filter((r) => r.id !== rowId) : prev));
   };
 
+  const handleQuickCustomer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingCust(true);
+    const supabase = createClient();
+    const { data, error } = await supabase
+      .from("customers")
+      .insert({
+        name: custForm.name.trim(),
+        phone: custForm.phone.trim(),
+        email: custForm.email.trim(),
+        address: custForm.address.trim(),
+      })
+      .select("*")
+      .single();
+
+    if (error || !data) {
+      toast.error(error?.message || "Gagal menambah pelanggan");
+    } else {
+      setCustomers((prev) => [data as Customer, ...prev]);
+      setCustomerId(data.id);
+      setCustForm({ name: "", phone: "", email: "", address: "" });
+      setCustModalOpen(false);
+      toast.success("Pelanggan ditambahkan & dipilih");
+    }
+    setSavingCust(false);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeBranchId) {
@@ -214,6 +252,7 @@ export function ManualReceiptClient({
   };
 
   return (
+    <>
     <form
       onSubmit={handleSubmit}
       className="w-full md:h-full md:min-h-0 flex flex-col fade-in"
@@ -251,18 +290,12 @@ export function ManualReceiptClient({
               <label className="block text-xs font-semibold text-slate-600 mb-1.5">
                 Pelanggan {isTempo ? "(Disarankan pilih pelanggan)" : ""}
               </label>
-              <select
+              <CustomerPicker
+                customers={customers}
                 value={customerId}
-                onChange={(e) => setCustomerId(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
-              >
-                <option value="">Walk-in Customer (Umum)</option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.code}) {c.phone ? `— ${c.phone}` : ""}
-                  </option>
-                ))}
-              </select>
+                onChange={setCustomerId}
+                onQuickAdd={() => setCustModalOpen(true)}
+              />
             </div>
           </div>
 
@@ -688,5 +721,81 @@ export function ManualReceiptClient({
         </div>
       </div>
     </form>
+
+    <Modal
+        open={custModalOpen}
+        onClose={() => setCustModalOpen(false)}
+        title="Tambah Pelanggan Baru"
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleQuickCustomer} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Nama Lengkap *
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="Contoh: Budi Santoso"
+              value={custForm.name}
+              onChange={(e) => setCustForm({ ...custForm, name: e.target.value })}
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                No. HP
+              </label>
+              <input
+                type="text"
+                placeholder="Contoh: 081234567890"
+                value={custForm.phone}
+                onChange={(e) => setCustForm({ ...custForm, phone: e.target.value })}
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Email
+              </label>
+              <input
+                type="email"
+                placeholder="Contoh: budi@email.com"
+                value={custForm.email}
+                onChange={(e) => setCustForm({ ...custForm, email: e.target.value })}
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Alamat</label>
+            <input
+              type="text"
+              placeholder="Contoh: Jl. Malioboro No. 10, Yogyakarta"
+              value={custForm.address}
+              onChange={(e) => setCustForm({ ...custForm, address: e.target.value })}
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setCustModalOpen(false)}
+              className="px-4 py-2 rounded-xl text-sm font-medium bg-slate-100"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={savingCust}
+              className="px-5 py-2 rounded-xl text-sm font-semibold bg-brand hover:bg-brand-dark text-white disabled:opacity-60"
+            >
+              {savingCust ? "Menyimpan..." : "Simpan & Pilih"}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    </>
   );
 }

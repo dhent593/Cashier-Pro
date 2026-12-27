@@ -229,7 +229,7 @@ export function DashboardClient({
         >
           <KpiCard
             label="Penjualan"
-            value={fmtCompact(kpis.totalSales, currency)}
+            value={fmtMoney(kpis.totalSales, currency)}
             title={fmtMoney(kpis.totalSales, currency)}
             subLabel={`Total kotor (${rangeDays} hari)`}
             icon={ShoppingBag}
@@ -244,7 +244,7 @@ export function DashboardClient({
           />
           <KpiCard
             label="AOV"
-            value={fmtCompact(kpis.aov, currency)}
+            value={fmtMoney(kpis.aov, currency)}
             title={fmtMoney(kpis.aov, currency)}
             subLabel="Rata-rata per transaksi"
             icon={BarChart3}
@@ -252,7 +252,7 @@ export function DashboardClient({
           />
           <KpiCard
             label="Estimasi Profit"
-            value={fmtCompact(kpis.totalProfit, currency)}
+            value={fmtMoney(kpis.totalProfit, currency)}
             title={
               kpis.hasManual
                 ? `${fmtMoney(kpis.totalProfit, currency)} (Katalog: ${fmtMoney(
@@ -326,7 +326,7 @@ export function DashboardClient({
                       <YAxis
                         tick={{ fontSize: 10, fill: "#64748b" }}
                         tickFormatter={(v: number) => fmtCompact(v, currency)}
-                        width={68}
+                        width={76}
                       />
                       <Tooltip
                         formatter={(val: number) => fmtMoney(val, currency)}
@@ -370,7 +370,7 @@ export function DashboardClient({
                       <YAxis
                         tick={{ fontSize: 10, fill: "#64748b" }}
                         tickFormatter={(v: number) => fmtCompact(v, currency)}
-                        width={68}
+                        width={76}
                       />
                       <Tooltip
                         formatter={(val: number) => fmtMoney(val, currency)}

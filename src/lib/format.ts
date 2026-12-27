@@ -13,6 +13,16 @@ export function fmtMoney(val: number | string | null | undefined, currency: Curr
 
 export function fmtCompact(val: number | string | null | undefined, currency: CurrencySymbol = "Rp"): string {
   const num = Number(val) || 0;
+  if (currency === "Rp") {
+    if (Math.abs(num) >= 1_000_000_000_000) return `Rp ${(num / 1_000_000_000_000).toFixed(1)} T`;
+    if (Math.abs(num) >= 1_000_000_000) return `Rp ${(num / 1_000_000_000).toFixed(1)} M`;
+    if (Math.abs(num) >= 1_000_000) {
+      const jt = num / 1_000_000;
+      return `Rp ${Number.isInteger(jt) ? jt : jt.toFixed(1).replace(".", ",")} Jt`;
+    }
+    if (Math.abs(num) >= 1_000) return `Rp ${Math.round(num / 1_000)} Rb`;
+    return fmtMoney(num, currency);
+  }
   if (Math.abs(num) >= 1_000_000_000) return `${currency} ${(num / 1_000_000_000).toFixed(2)}B`;
   if (Math.abs(num) >= 1_000_000) return `${currency} ${(num / 1_000_000).toFixed(2)}M`;
   if (Math.abs(num) >= 1_000) return `${currency} ${(num / 1_000).toFixed(1)}K`;

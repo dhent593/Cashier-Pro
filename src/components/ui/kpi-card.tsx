@@ -27,7 +27,7 @@ export function KpiCard({
         </div>
       </div>
       <div
-        className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight mb-3 truncate"
+        className="text-lg sm:text-xl xl:text-2xl font-extrabold text-slate-900 tracking-tight mb-3 tabular-nums break-words leading-tight"
         title={title ?? value}
       >
         {value}

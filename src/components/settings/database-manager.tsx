@@ -93,9 +93,9 @@ export function DatabaseManager() {
       }
 
       const snapshot = json as BackupSnapshot;
-      if (format === "xlsx") downloadBackupExcel(snapshot);
+      if (format === "xlsx") await downloadBackupExcel(snapshot);
       else if (format === "csv") downloadBackupCsv(snapshot);
-      else if (format === "pdf") downloadBackupPdf(snapshot);
+      else if (format === "pdf") await downloadBackupPdf(snapshot);
       else if (format === "json") downloadBackupJson(snapshot);
       else downloadBackupSql(snapshot);
 

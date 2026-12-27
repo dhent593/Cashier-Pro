@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
+import { invalidateAppMetaAction } from "@/app/actions/auth";
 import { DatabaseManager } from "@/components/settings/database-manager";
 import type { CurrencySymbol, PaperSize, Profile, StoreSettings } from "@/types/database";
 
@@ -54,6 +55,7 @@ export function SettingsClient({ profile, settings }: SettingsClientProps) {
 
     if (error) toast.error(error.message);
     else {
+      await invalidateAppMetaAction();
       toast.success("Pengaturan toko disimpan!");
       router.refresh();
     }
@@ -74,6 +76,7 @@ export function SettingsClient({ profile, settings }: SettingsClientProps) {
 
     if (error) toast.error(error.message);
     else {
+      await invalidateAppMetaAction();
       toast.success("Profil akun diperbarui!");
       router.refresh();
     }

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Building2, MapPin, Pencil, Phone, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
+import { invalidateAppMetaAction } from "@/app/actions/auth";
 import { Modal } from "@/components/ui/modal";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { Branch, UserRole } from "@/types/database";
@@ -82,6 +83,7 @@ export function BranchesClient({ initialBranches, role }: BranchesClientProps) {
         toast.error(error.message);
       } else {
         setBranches((prev) => prev.map((b) => (b.id === editing.id ? (data as Branch) : b)));
+        await invalidateAppMetaAction();
         toast.success("Cabang berhasil diperbarui");
         setModalOpen(false);
         router.refresh();
@@ -96,6 +98,7 @@ export function BranchesClient({ initialBranches, role }: BranchesClientProps) {
         toast.error(error.message);
       } else {
         setBranches((prev) => [...prev, data as Branch]);
+        await invalidateAppMetaAction();
         toast.success("Cabang baru berhasil ditambahkan");
         setModalOpen(false);
         router.refresh();
@@ -112,6 +115,7 @@ export function BranchesClient({ initialBranches, role }: BranchesClientProps) {
       toast.error("Tidak dapat menghapus cabang yang sudah memiliki transaksi.");
     } else {
       setBranches((prev) => prev.filter((b) => b.id !== deleteTarget.id));
+      await invalidateAppMetaAction();
       toast.success("Cabang dihapus");
       router.refresh();
     }

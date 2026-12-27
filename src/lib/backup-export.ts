@@ -1,8 +1,5 @@
 "use client";
 
-import * as XLSX from "xlsx";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
 import { fmtMoney, formatDateTime, PAYMENT_LABELS, toCsvValue } from "@/lib/format";
 import type { CurrencySymbol } from "@/types/database";
 
@@ -48,7 +45,8 @@ function sanitizeFormulaValue(val: unknown): unknown {
   return val;
 }
 
-export function downloadBackupExcel(snapshot: BackupSnapshot) {
+export async function downloadBackupExcel(snapshot: BackupSnapshot) {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
   const orders = snapshot.tables.sales_orders ?? [];
   const totalSales = orders
@@ -155,7 +153,11 @@ export function downloadBackupCsv(snapshot: BackupSnapshot) {
   );
 }
 
-export function downloadBackupPdf(snapshot: BackupSnapshot) {
+export async function downloadBackupPdf(snapshot: BackupSnapshot) {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import("jspdf"),
+    import("jspdf-autotable"),
+  ]);
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const cur = snapshot.meta.currency;
   const orders = (snapshot.tables.sales_orders ?? []).filter((o) => o.status !== "void");

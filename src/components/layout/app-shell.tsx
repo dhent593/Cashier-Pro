@@ -253,6 +253,7 @@ export function AppShell({
                   {showDivider && <div className="my-2.5 border-t border-white/15" />}
                   <Link
                     href={item.href}
+                    prefetch={true}
                     onClick={(e) => handleNavClick(e, item.href)}
                     className={cn(
                       "w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-sm font-medium transition",
@@ -274,6 +275,7 @@ export function AppShell({
           <div className="pt-3 mt-3 border-t border-white/15 shrink-0">
             <Link
               href={settingsItem.href}
+              prefetch={true}
               onClick={(e) => handleNavClick(e, settingsItem.href)}
               className={cn(
                 "w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-sm font-medium transition",

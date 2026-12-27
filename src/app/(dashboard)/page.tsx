@@ -5,6 +5,14 @@ import { DashboardClient } from "@/components/dashboard/dashboard-client";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
+interface OrderWithItemsRow {
+  id: string;
+  created_at: string;
+  grand_total: number;
+  total_profit: number;
+  sales_order_items?: { product_name_snapshot: string; qty: number }[];
+}
+
 export default async function DashboardPage() {
   const ctx = await getAppContext();
   const supabase = await createClient();
@@ -12,16 +20,19 @@ export default async function DashboardPage() {
   const ninetyDaysAgo = new Date(Date.now() - 90 * 86400000).toISOString();
   const canSeeSales = ["owner", "admin", "kasir"].includes(ctx.profile.role);
 
+  // Semua query dijalankan paralel dalam 1 round-trip (tanpa waterfall sales_orders -> sales_order_items)
   const [ordersRes, stocksRes, receivablesRes] = await Promise.all([
     canSeeSales && ctx.activeBranchId
       ? supabase
           .from("sales_orders")
-          .select("id, created_at, grand_total, total_profit")
+          .select(
+            "id, created_at, grand_total, total_profit, sales_order_items(product_name_snapshot, qty)"
+          )
           .eq("branch_id", ctx.activeBranchId)
           .eq("status", "completed")
           .gte("created_at", ninetyDaysAgo)
           .order("created_at", { ascending: true })
-      : Promise.resolve({ data: [] as { id: string; created_at: string; grand_total: number; total_profit: number }[] }),
+      : Promise.resolve({ data: [] as OrderWithItemsRow[] }),
     ctx.activeBranchId
       ? supabase
           .from("branch_stocks")
@@ -35,7 +46,13 @@ export default async function DashboardPage() {
           .eq("branch_id", ctx.activeBranchId)
           .eq("status", "completed")
           .neq("payment_status", "paid")
-      : Promise.resolve({ data: [] as { grand_total: number; amount_paid: number; due_date: string | null }[] }),
+      : Promise.resolve({
+          data: [] as {
+            grand_total: number;
+            amount_paid: number;
+            due_date: string | null;
+          }[],
+        }),
   ]);
 
   const todayMs = new Date().setHours(0, 0, 0, 0);
@@ -51,30 +68,43 @@ export default async function DashboardPage() {
     ).length,
   };
 
-  const orders = ordersRes.data ?? [];
+  const rawOrders = (ordersRes.data ?? []) as OrderWithItemsRow[];
+  const orders = rawOrders.map((o) => ({
+    id: o.id,
+    created_at: o.created_at,
+    grand_total: o.grand_total,
+    total_profit: o.total_profit,
+  }));
 
-  // Top products per order (agar doughnut ikut terfilter & beranimasi saat ganti 7/30/90 hari)
-  let orderItems: { created_at: string; name: string; qty: number }[] = [];
-  if (canSeeSales && orders.length > 0) {
-    const orderDateMap = new Map(orders.map((o) => [o.id, o.created_at]));
-    const { data: items } = await supabase
-      .from("sales_order_items")
-      .select("order_id, product_name_snapshot, qty")
-      .in("order_id", Array.from(orderDateMap.keys()));
-
-    orderItems = (items ?? []).map((it) => ({
-      created_at: orderDateMap.get(it.order_id) ?? orders[0].created_at,
-      name: it.product_name_snapshot,
-      qty: Number(it.qty) || 0,
-    }));
+  const orderItems: { created_at: string; name: string; qty: number }[] = [];
+  for (const o of rawOrders) {
+    for (const it of o.sales_order_items ?? []) {
+      orderItems.push({
+        created_at: o.created_at,
+        name: it.product_name_snapshot,
+        qty: Number(it.qty) || 0,
+      });
+    }
   }
 
   // Low stock rows
-  const lowStocks: { id: string; sku: string; name: string; stock: number; min_stock: number }[] = [];
+  const lowStocks: {
+    id: string;
+    sku: string;
+    name: string;
+    stock: number;
+    min_stock: number;
+  }[] = [];
   for (const row of (stocksRes.data ?? []) as Array<{
     stock: number;
     min_stock: number | null;
-    products: { id: string; sku: string; name: string; min_stock: number; is_active: boolean };
+    products: {
+      id: string;
+      sku: string;
+      name: string;
+      min_stock: number;
+      is_active: boolean;
+    };
   }>) {
     const p = row.products;
     if (!p || !p.is_active) continue;

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient, isAdminKeyConfigured } from "@/lib/supabase/admin";
+import { invalidateAppMetaCache } from "@/lib/auth";
 import { createUserSchema, updateUserSchema } from "@/lib/validators/schemas";
 
 async function verifyAdminCaller() {
@@ -229,5 +230,6 @@ export async function PATCH(request: Request) {
     }
   }
 
+  invalidateAppMetaCache(data.id);
   return NextResponse.json({ user: updated });
 }

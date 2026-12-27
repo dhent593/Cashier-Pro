@@ -27,8 +27,18 @@ function inspectAuthCookie(request: NextRequest): { hasCookie: boolean; needsRef
           .map((c) => c.value)
           .join("");
 
+    // Tangani URL-encoding jika cookie di-encode oleh browser/library
+    try {
+      raw = decodeURIComponent(raw);
+    } catch {
+      // biarkan raw apa adanya
+    }
+
     if (raw.startsWith("base64-")) {
-      raw = atob(raw.slice(7));
+      // Konversi base64url (- dan _) ke base64 standar + padding agar atob() tidak gagal
+      const b64 = raw.slice(7).replace(/-/g, "+").replace(/_/g, "/");
+      const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+      raw = atob(padded);
     }
 
     const parsed = JSON.parse(raw);

@@ -4,13 +4,29 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { invalidateAppMetaCache } from "@/lib/auth";
 
 export async function signOutAction() {
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (user) invalidateAppMetaCache(user.id);
   await supabase.auth.signOut();
   const cookieStore = await cookies();
   cookieStore.delete("active_branch_id");
   redirect("/login");
+}
+
+export async function invalidateAppMetaAction() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Unauthorized" };
+  invalidateAppMetaCache();
+  revalidatePath("/", "layout");
+  return { ok: true };
 }
 
 export async function setActiveBranchAction(branchId: string) {
@@ -49,6 +65,7 @@ export async function setActiveBranchAction(branchId: string) {
     maxAge: 60 * 60 * 24 * 30,
   });
 
+  invalidateAppMetaCache(user.id);
   revalidatePath("/", "layout");
   return { ok: true };
 }

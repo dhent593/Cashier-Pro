@@ -11,6 +11,7 @@ import {
   PackagePlus,
   Pencil,
   SlidersHorizontal,
+  Tag,
   Trash2,
   Warehouse,
 } from "lucide-react";
@@ -20,6 +21,7 @@ import { fmtCompact, fmtMoney, formatDateTime, MOVEMENT_LABELS } from "@/lib/for
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Modal } from "@/components/ui/modal";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { CategoryManagerModal } from "@/components/inventory/category-manager-modal";
 import type {
   Category,
   CurrencySymbol,
@@ -41,7 +43,7 @@ type SortKey = "sku" | "name" | "category" | "stock" | "cost_price" | "selling_p
 
 export function InventoryClient({
   initialProducts,
-  categories,
+  categories: initialCategories,
   activeBranchId,
   activeBranchName,
   currency,
@@ -50,6 +52,8 @@ export function InventoryClient({
   const canEdit = ["owner", "admin", "gudang"].includes(role);
 
   const [products, setProducts] = useState<ProductWithStock[]>(initialProducts);
+  const [categories, setCategories] = useState<Category[]>(initialCategories);
+  const [catManagerOpen, setCatManagerOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [catFilter, setCatFilter] = useState("all");
   const [stockFilter, setStockFilter] = useState<"all" | "low" | "out">("all");
@@ -249,17 +253,51 @@ export function InventoryClient({
   const handleDelete = async () => {
     if (!deleteTarget) return;
     const supabase = createClient();
-    // Soft delete agar riwayat transaksi lama tetap aman
-    const { error } = await supabase
-      .from("products")
-      .update({ is_active: false })
-      .eq("id", deleteTarget.id);
 
-    if (error) toast.error(error.message);
-    else {
-      setProducts((prev) => prev.filter((p) => p.id !== deleteTarget.id));
-      toast.success("Produk dinonaktifkan dari katalog");
+    // Cek apakah produk pernah dipakai di transaksi penjualan atau PO
+    const [{ count: salesCount }, { count: poCount }] = await Promise.all([
+      supabase
+        .from("sales_order_items")
+        .select("id", { count: "exact", head: true })
+        .eq("product_id", deleteTarget.id),
+      supabase
+        .from("purchase_order_items")
+        .select("id", { count: "exact", head: true })
+        .eq("product_id", deleteTarget.id),
+    ]);
+
+    const hasHistory = (salesCount ?? 0) > 0 || (poCount ?? 0) > 0;
+
+    if (hasHistory) {
+      // Soft delete agar riwayat nota & PO lama tetap utuh
+      const { error } = await supabase
+        .from("products")
+        .update({ is_active: false })
+        .eq("id", deleteTarget.id);
+
+      if (error) {
+        toast.error(error.message);
+      } else {
+        setProducts((prev) => prev.filter((p) => p.id !== deleteTarget.id));
+        toast.success(
+          `Barang "${deleteTarget.name}" dihapus dari katalog aktif (riwayat transaksi/PO lama tetap aman).`
+        );
+      }
+    } else {
+      // Belum pernah dipakai di transaksi/PO → hapus permanen dari database (SKU bisa dipakai lagi)
+      const { error } = await supabase
+        .from("products")
+        .delete()
+        .eq("id", deleteTarget.id);
+
+      if (error) {
+        toast.error(error.message);
+      } else {
+        setProducts((prev) => prev.filter((p) => p.id !== deleteTarget.id));
+        toast.success(`Barang "${deleteTarget.name}" berhasil dihapus permanen.`);
+      }
     }
+
     setDeleteTarget(null);
   };
 
@@ -337,12 +375,21 @@ export function InventoryClient({
           </div>
 
           {canEdit && (
-            <Link
-              href="/inventory/new"
-              className="px-4 py-2.5 rounded-xl bg-brand hover:bg-brand-dark text-white text-xs sm:text-sm font-semibold shadow-sm transition shrink-0 flex items-center justify-center gap-2"
-            >
-              <PackagePlus className="w-4 h-4" /> Input Barang
-            </Link>
+            <div className="flex gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setCatManagerOpen(true)}
+                className="px-3.5 py-2.5 rounded-xl bg-brand-light hover:bg-brand text-brand-active hover:text-white text-xs sm:text-sm font-semibold transition inline-flex items-center justify-center gap-1.5"
+              >
+                <Tag className="w-4 h-4" /> Kategori
+              </button>
+              <Link
+                href="/inventory/new"
+                className="px-4 py-2.5 rounded-xl bg-brand hover:bg-brand-dark text-white text-xs sm:text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2"
+              >
+                <PackagePlus className="w-4 h-4" /> Input Barang
+              </Link>
+            </div>
           )}
         </div>
 
@@ -468,7 +515,7 @@ export function InventoryClient({
                           <button
                             type="button"
                             onClick={() => setDeleteTarget(p)}
-                            title="Nonaktifkan"
+                            title="Hapus Barang"
                             className="w-8 h-8 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-600 inline-flex items-center justify-center transition"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -703,11 +750,36 @@ export function InventoryClient({
         )}
       </Modal>
 
+      <CategoryManagerModal
+        open={catManagerOpen}
+        categories={categories}
+        onClose={() => setCatManagerOpen(false)}
+        onChange={(nextCats, deletedId) => {
+          setCategories(nextCats);
+          const nameMap = new Map(nextCats.map((c) => [c.id, c.name]));
+          setProducts((prev) =>
+            prev.map((p) => {
+              if (!p.category_id) return p;
+              if (deletedId && p.category_id === deletedId) {
+                return { ...p, category_id: null, categories: null };
+              }
+              const updatedName = nameMap.get(p.category_id);
+              return updatedName
+                ? { ...p, categories: { id: p.category_id, name: updatedName } }
+                : p;
+            })
+          );
+          if (deletedId && catFilter === deletedId) {
+            setCatFilter("all");
+          }
+        }}
+      />
+
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title="Nonaktifkan Barang"
-        message={`Nonaktifkan "${deleteTarget?.name}" dari katalog aktif? Riwayat penjualan sebelumnya tetap aman tersimpan.`}
-        confirmLabel="Nonaktifkan"
+        title="Hapus Barang"
+        message={`Hapus "${deleteTarget?.name}" dari katalog barang? Jika barang belum pernah ada di transaksi/PO, data akan dihapus permanen; jika sudah pernah bertransaksi, riwayat lama tetap disimpan aman.`}
+        confirmLabel="Hapus"
         onCancel={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
       />

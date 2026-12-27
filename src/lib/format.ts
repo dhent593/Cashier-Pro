@@ -76,3 +76,18 @@ export function toCsvValue(value: unknown): string {
   }
   return str;
 }
+
+/**
+ * Format input angka mentah menjadi format ribuan bertitik Indonesia (100000 -> "100.000").
+ */
+export function formatThousandInput(value: string): string {
+  const digits = value.replace(/\D/g, "");
+  if (!digits) return "";
+  const cleaned = digits.replace(/^0+(?=\d)/, "");
+  return Number(cleaned).toLocaleString("id-ID");
+}
+
+export function parseThousandInput(value: string): number {
+  const digits = value.replace(/\D/g, "");
+  return digits ? Number(digits) : 0;
+}

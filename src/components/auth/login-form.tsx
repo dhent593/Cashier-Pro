@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertCircle, Lock, Mail, Store } from "lucide-react";
+import { AlertCircle, Lock, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 
@@ -59,21 +59,25 @@ export function LoginForm({ configured }: { configured: boolean }) {
   };
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center p-4 bg-gradient-to-br from-[#e7f0f8] via-[#f3f6fa] to-[#edf2f7]">
+    <div className="min-h-screen w-full flex items-center justify-center p-4 bg-gradient-to-br from-[#faecee] via-[#f7f5f6] to-[#f1f3f5]">
       <div className="w-full max-w-md bg-white rounded-3xl shadow-card overflow-hidden border border-white/80 fade-in">
         {/* Header */}
-        <div className="bg-gradient-to-r from-[#5b8fb9] to-[#4a7da6] px-8 py-7 text-white text-center relative overflow-hidden">
+        <div className="bg-gradient-to-r from-[#c94c52] to-[#b33d43] px-8 py-6 text-white text-center relative overflow-hidden">
           <div className="absolute -top-8 -right-8 w-28 h-28 rounded-full bg-white/10" />
           <div className="absolute -bottom-10 -left-8 w-24 h-24 rounded-full bg-white/10" />
-          <div className="relative z-10 flex items-center justify-center gap-3 mb-2">
-            <div className="w-11 h-11 rounded-2xl bg-white/20 backdrop-blur-sm flex items-center justify-center">
-              <Store className="w-6 h-6" />
+          <div className="relative z-10 flex flex-col items-center gap-2.5">
+            <div className="bg-white rounded-2xl px-4 py-2.5 shadow-sm inline-flex items-center justify-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/logo-in-tech.png"
+                alt="IN-TECH Innovation & Technology"
+                className="h-11 w-auto object-contain"
+              />
             </div>
-            <h1 className="text-2xl font-extrabold tracking-tight">CashierPro</h1>
+            <p className="text-xs text-white/90 font-medium">
+              CashierPro — Sistem Kasir (POS) & Inventory Multi-Cabang
+            </p>
           </div>
-          <p className="text-xs text-white/85 font-medium">
-            Sistem Kasir (POS) & Inventory Multi-Cabang
-          </p>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 sm:p-7 space-y-4">

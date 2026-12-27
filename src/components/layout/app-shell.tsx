@@ -209,20 +209,20 @@ export function AppShell({
   return (
     <div className="min-h-screen md:h-screen md:overflow-hidden w-full flex bg-surface p-0 md:p-3 lg:p-4 gap-0 md:gap-4">
       {/* DESKTOP SIDEBAR */}
-      <aside className="hidden md:flex flex-col w-60 lg:w-64 shrink-0 bg-gradient-to-b from-[#5b8fb9] to-[#4a7da6] text-white rounded-3xl shadow-sidebar p-5 justify-between h-full no-print">
+      <aside className="hidden md:flex flex-col w-60 lg:w-64 shrink-0 bg-gradient-to-b from-[#c94c52] to-[#b33d43] text-white rounded-3xl shadow-sidebar p-5 justify-between h-full no-print">
         <div className="flex flex-col min-h-0 flex-1">
-          <Link href="/" className="flex items-center gap-3 px-2 py-2 mb-6 shrink-0">
-            <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center">
-              <Store className="w-5 h-5" />
+          <Link href="/" className="block mb-5 shrink-0">
+            <div className="bg-white rounded-2xl px-3 py-2.5 shadow-sm flex items-center justify-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/logo-in-tech.png"
+                alt="IN-TECH Innovation & Technology"
+                className="w-full h-11 object-contain"
+              />
             </div>
-            <div className="min-w-0">
-              <h1 className="text-xl font-extrabold tracking-tight leading-none">
-                CashierPro
-              </h1>
-              <span className="text-[10px] text-white/80 font-medium truncate block max-w-[140px] mt-1">
-                {settings.store_name}
-              </span>
-            </div>
+            <span className="text-[11px] text-white/85 font-medium truncate block text-center mt-2">
+              CashierPro · {settings.store_name}
+            </span>
           </Link>
 
           <nav className="space-y-1 overflow-y-auto pr-1 flex-1">
@@ -283,9 +283,14 @@ export function AppShell({
           <div className="flex items-center gap-2.5 min-w-0">
             <Link
               href="/"
-              className="md:hidden w-8 h-8 rounded-xl bg-brand text-white flex items-center justify-center shrink-0"
+              className="md:hidden w-8 h-8 rounded-xl bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0 shadow-xs"
             >
-              <Store className="w-4 h-4" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/favicon.png"
+                alt="IN-TECH"
+                className="w-full h-full object-contain"
+              />
             </Link>
             <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-bold text-slate-800 truncate leading-tight">
@@ -384,7 +389,7 @@ export function AppShell({
       </div>
 
       {/* MOBILE FLOATING PILL NAV */}
-      <nav className="md:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[92%] max-w-sm bg-gradient-to-r from-[#5b8fb9] to-[#4a7da6] rounded-full shadow-floatnav px-3 py-2 flex items-center justify-around text-white no-print">
+      <nav className="md:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[92%] max-w-sm bg-gradient-to-r from-[#c94c52] to-[#b33d43] rounded-full shadow-floatnav px-3 py-2 flex items-center justify-around text-white no-print">
         {mobilePrimary.map((item) => {
           const active = isRouteActive(item.href);
           return (
@@ -423,8 +428,13 @@ export function AppShell({
           <div className="bg-white w-[82%] max-w-xs h-full shadow-2xl flex flex-col p-5 fade-in">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-brand text-white flex items-center justify-center">
-                  <Store className="w-4 h-4" />
+                <div className="w-9 h-9 rounded-xl bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/favicon.png"
+                    alt="IN-TECH"
+                    className="w-full h-full object-contain"
+                  />
                 </div>
                 <div>
                   <p className="text-sm font-extrabold text-slate-800">CashierPro</p>

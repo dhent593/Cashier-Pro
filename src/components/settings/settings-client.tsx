@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
+import { DatabaseManager } from "@/components/settings/database-manager";
 import type { CurrencySymbol, PaperSize, Profile, StoreSettings } from "@/types/database";
 
 interface SettingsClientProps {
@@ -14,6 +15,7 @@ interface SettingsClientProps {
 export function SettingsClient({ profile, settings }: SettingsClientProps) {
   const router = useRouter();
   const canEditStore = ["owner", "admin"].includes(profile.role);
+  const isOwner = profile.role === "owner";
 
   const [storeForm, setStoreForm] = useState({
     store_name: settings.store_name,
@@ -96,7 +98,8 @@ export function SettingsClient({ profile, settings }: SettingsClientProps) {
   };
 
   return (
-    <div className="max-w-2xl space-y-5 fade-in">
+    <div className="w-full grid grid-cols-1 xl:grid-cols-12 gap-5 items-start fade-in">
+      <div className={`${isOwner ? "xl:col-span-6" : "xl:col-span-8"} space-y-5`}>
       {canEditStore && (
         <form
           onSubmit={handleSaveStore}
@@ -280,6 +283,14 @@ export function SettingsClient({ profile, settings }: SettingsClientProps) {
           {savingPass ? "Mengubah..." : "Ganti Password"}
         </button>
       </form>
+      </div>
+
+      {/* Panel Backup, Hapus Data Periode & Reset Database (Khusus Owner) */}
+      {isOwner && (
+        <div className="xl:col-span-6">
+          <DatabaseManager />
+        </div>
+      )}
     </div>
   );
 }

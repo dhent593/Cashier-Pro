@@ -7,12 +7,14 @@ import {
   ArrowLeft,
   ImagePlus,
   PackagePlus,
+  Settings2,
   Trash2,
   TrendingUp,
 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
-import { fmtMoney } from "@/lib/format";
+import { fmtMoney, formatThousandInput, parseThousandInput } from "@/lib/format";
+import { CategoryManagerModal } from "@/components/inventory/category-manager-modal";
 import type { Branch, Category, CurrencySymbol } from "@/types/database";
 
 interface ProductFormProps {
@@ -30,6 +32,7 @@ export function ProductForm({
 }: ProductFormProps) {
   const router = useRouter();
   const [categories, setCategories] = useState<Category[]>(initialCategories);
+  const [catManagerOpen, setCatManagerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
 
@@ -45,9 +48,10 @@ export function ProductForm({
   const [branchId, setBranchId] = useState(activeBranchId ?? branches[0]?.id ?? "");
   const [imageUrl, setImageUrl] = useState("");
 
-  const costNum = Math.max(0, Number(costPrice) || 0);
-  const sellNum = Math.max(0, Number(sellingPrice) || 0);
-  const stockNum = Math.max(0, Math.floor(Number(initialStock) || 0));
+  const costNum = parseThousandInput(costPrice);
+  const sellNum = parseThousandInput(sellingPrice);
+  const minStockNum = parseThousandInput(minStock);
+  const stockNum = parseThousandInput(initialStock);
   const unitProfit = sellNum - costNum;
   const marginPct = sellNum > 0 ? (unitProfit / sellNum) * 100 : 0;
   const totalCostVal = costNum * stockNum;
@@ -118,7 +122,7 @@ export function ProductForm({
           unit: unit.trim() || "pcs",
           cost_price: costNum,
           selling_price: sellNum,
-          min_stock: Math.max(0, Math.floor(Number(minStock) || 0)),
+          min_stock: minStockNum,
           image_url: imageUrl.trim() || null,
           is_active: true,
         })
@@ -165,6 +169,7 @@ export function ProductForm({
   };
 
   return (
+    <>
     <form
       onSubmit={handleSubmit}
       className="w-full md:h-full md:min-h-0 flex flex-col gap-4 fade-in"
@@ -239,9 +244,18 @@ export function ProductForm({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                Kategori
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label className="text-xs font-semibold text-slate-600">
+                  Kategori
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setCatManagerOpen(true)}
+                  className="text-[11px] font-bold text-brand hover:underline inline-flex items-center gap-1"
+                >
+                  <Settings2 className="w-3 h-3" /> Kelola
+                </button>
+              </div>
               <select
                 value={categoryId}
                 onChange={(e) => setCategoryId(e.target.value)}
@@ -275,12 +289,12 @@ export function ProductForm({
                 Harga Modal ({currency}) *
               </label>
               <input
-                type="number"
+                type="text"
+                inputMode="numeric"
                 required
-                min="0"
-                step="any"
+                placeholder="0"
                 value={costPrice}
-                onChange={(e) => setCostPrice(e.target.value)}
+                onChange={(e) => setCostPrice(formatThousandInput(e.target.value))}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
               />
             </div>
@@ -289,12 +303,12 @@ export function ProductForm({
                 Harga Jual ({currency}) *
               </label>
               <input
-                type="number"
+                type="text"
+                inputMode="numeric"
                 required
-                min="0"
-                step="any"
+                placeholder="0"
                 value={sellingPrice}
-                onChange={(e) => setSellingPrice(e.target.value)}
+                onChange={(e) => setSellingPrice(formatThousandInput(e.target.value))}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-bold text-brand-active focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
               />
             </div>
@@ -303,11 +317,12 @@ export function ProductForm({
                 Batas Stok Minimum *
               </label>
               <input
-                type="number"
+                type="text"
+                inputMode="numeric"
                 required
-                min="0"
+                placeholder="5"
                 value={minStock}
-                onChange={(e) => setMinStock(e.target.value)}
+                onChange={(e) => setMinStock(formatThousandInput(e.target.value))}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand"
               />
             </div>
@@ -335,10 +350,11 @@ export function ProductForm({
                 Stok Awal di Cabang Ini
               </label>
               <input
-                type="number"
-                min="0"
+                type="text"
+                inputMode="numeric"
+                placeholder="0"
                 value={initialStock}
-                onChange={(e) => setInitialStock(e.target.value)}
+                onChange={(e) => setInitialStock(formatThousandInput(e.target.value))}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-extrabold focus:outline-none focus:ring-2 focus:ring-brand/25"
               />
             </div>
@@ -462,5 +478,18 @@ export function ProductForm({
         </div>
       </div>
     </form>
+
+    <CategoryManagerModal
+      open={catManagerOpen}
+      categories={categories}
+      onClose={() => setCatManagerOpen(false)}
+      onChange={(nextCats, deletedId) => {
+        setCategories(nextCats);
+        if (deletedId && categoryId === deletedId) {
+          setCategoryId("");
+        }
+      }}
+    />
+    </>
   );
 }

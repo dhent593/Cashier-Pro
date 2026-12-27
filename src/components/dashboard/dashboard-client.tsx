@@ -60,7 +60,7 @@ interface DashboardClientProps {
   role: UserRole;
 }
 
-const PIE_COLORS = ["#5b8fb9", "#7fb0d6", "#3a678c", "#9ec5e3", "#6fa2b8"];
+const PIE_COLORS = ["#c94c52", "#64748b", "#963036", "#e08a8e", "#475569"];
 
 export function DashboardClient({
   orders,
@@ -305,7 +305,7 @@ export function DashboardClient({
                       <Bar
                         dataKey="sales"
                         name="Penjualan"
-                        fill="#5b8fb9"
+                        fill="#c94c52"
                         radius={[6, 6, 0, 0]}
                         maxBarSize={36}
                         isAnimationActive
@@ -315,7 +315,7 @@ export function DashboardClient({
                       <Bar
                         dataKey="aov"
                         name="AOV"
-                        fill="#9bc2df"
+                        fill="#94a3b8"
                         radius={[6, 6, 0, 0]}
                         maxBarSize={36}
                         isAnimationActive
@@ -346,7 +346,7 @@ export function DashboardClient({
                         type="monotone"
                         dataKey="sales"
                         name="Penjualan"
-                        stroke="#5b8fb9"
+                        stroke="#c94c52"
                         strokeWidth={2.5}
                         dot={{ r: rangeDays === 30 ? 2 : 3.5 }}
                         activeDot={{ r: 5 }}
@@ -358,7 +358,7 @@ export function DashboardClient({
                         type="monotone"
                         dataKey="aov"
                         name="AOV"
-                        stroke="#8ab6d6"
+                        stroke="#64748b"
                         strokeWidth={2.5}
                         dot={{ r: rangeDays === 30 ? 2 : 3.5 }}
                         activeDot={{ r: 5 }}

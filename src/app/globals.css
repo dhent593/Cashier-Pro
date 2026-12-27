@@ -3,15 +3,15 @@
 @theme inline {
   --font-sans: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
 
-  --color-brand: #5b8fb9;
-  --color-brand-dark: #4a7da6;
-  --color-brand-active: #3a678c;
-  --color-brand-light: #e8f1f8;
-  --color-surface: #f3f6fa;
+  --color-brand: #c94c52;
+  --color-brand-dark: #b33d43;
+  --color-brand-active: #963036;
+  --color-brand-light: #fbecef;
+  --color-surface: #f7f5f6;
 
   --shadow-card: 0 6px 24px -4px rgba(15, 23, 42, 0.06), 0 2px 6px -1px rgba(15, 23, 42, 0.03);
-  --shadow-sidebar: 6px 0 28px -8px rgba(74, 125, 166, 0.25);
-  --shadow-floatnav: 0 14px 30px -6px rgba(74, 125, 166, 0.42);
+  --shadow-sidebar: 6px 0 28px -8px rgba(179, 61, 67, 0.24);
+  --shadow-floatnav: 0 14px 30px -6px rgba(179, 61, 67, 0.38);
 }
 
 * {
@@ -20,7 +20,7 @@
 
 html,
 body {
-  background-color: #f3f6fa;
+  background-color: #f7f5f6;
   color: #1e293b;
   margin: 0;
   overflow-x: hidden;
@@ -56,7 +56,7 @@ body {
 }
 .kpi-line {
   height: 1.5px;
-  background: #5b8fb9;
+  background: #c94c52;
   opacity: 0.65;
   border-radius: 2px;
 }

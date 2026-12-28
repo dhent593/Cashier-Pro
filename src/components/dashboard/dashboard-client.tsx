@@ -347,9 +347,9 @@ export function DashboardClient({
             href="/sales"
           />
           <KpiCard
-            label="Jumlah Order"
+            label="Jumlah Penjualan Valid"
             value={`#${kpis.count}`}
-            subLabel={`Transaksi selesai (${rangeTitle})`}
+            subLabel={`Nota aktif / non-void (${rangeTitle})`}
             icon={Hash}
             href="/sales"
           />

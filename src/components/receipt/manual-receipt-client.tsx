@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { fmtMoney, formatDate, formatThousandInput, parseThousandInput } from "@/lib/format";
 import { CustomerPicker } from "@/components/customers/customer-picker";
+import { ProductPicker } from "@/components/inventory/product-picker";
 import { Modal } from "@/components/ui/modal";
 import type { CurrencySymbol, Customer, PaymentMethod, Product } from "@/types/database";
 
@@ -337,7 +338,7 @@ export function ManualReceiptClient({
           </div>
 
           {/* Scrollable Item List */}
-          <div className="flex-1 min-h-0 overflow-y-auto max-h-[55vh] md:max-h-none p-4 sm:p-5 space-y-3">
+          <div className="flex-1 min-h-0 overflow-y-auto max-h-[55vh] md:max-h-none p-4 sm:p-5 pb-28 space-y-3">
             {items.map((it, idx) => {
               const price = parseThousandInput(it.unit_price);
               const disc = Math.min(price, parseThousandInput(it.discount_per_unit));
@@ -373,21 +374,15 @@ export function ManualReceiptClient({
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                    <label className="text-[11px] font-semibold text-slate-500 block">
-                      Ambil dari Katalog / Manual
-                      <select
-                        value={it.product_id ?? ""}
-                        onChange={(e) => pickProduct(it.id, e.target.value)}
-                        className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm bg-white font-normal text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand/25"
-                      >
-                        <option value="">-- Item Manual / Custom --</option>
-                        {products.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.sku} — {p.name} ({fmtMoney(p.selling_price, currency)})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <div className="text-[11px] font-semibold text-slate-500 block">
+                      <span className="block mb-1">Ambil dari Katalog / Manual</span>
+                      <ProductPicker
+                        products={products}
+                        value={it.product_id}
+                        currency={currency}
+                        onChange={(pid) => pickProduct(it.id, pid)}
+                      />
+                    </div>
                     <label className="text-[11px] font-semibold text-slate-500 block">
                       Nama Barang / Jasa *
                       <input

@@ -175,7 +175,8 @@ export function RouteSkeleton({ href = "/" }: RouteSkeletonProps) {
     path === "/inventory" ||
     path === "/receivables" ||
     path === "/quotations" ||
-    path === "/payroll";
+    path === "/payroll" ||
+    path === "/catalog";
   return (
     <div className="flex flex-col gap-5 md:h-full md:min-h-0 animate-pulse">
       {showKpis && (

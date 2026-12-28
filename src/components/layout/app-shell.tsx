@@ -10,6 +10,7 @@ import {
   FilePlus2,
   FileSpreadsheet,
   LayoutDashboard,
+  LayoutGrid,
   Loader2,
   LogOut,
   Menu,
@@ -44,6 +45,8 @@ function NavIcon({ name, className }: { name: NavItem["icon"]; className?: strin
       return <ShoppingCart className={cls} />;
     case "inventory":
       return <Boxes className={cls} />;
+    case "catalog":
+      return <LayoutGrid className={cls} />;
     case "inventory-new":
       return <PackagePlus className={cls} />;
     case "sales":

@@ -58,6 +58,12 @@ export async function updateSession(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const isLoginPage = pathname.startsWith("/login");
   const isApiRoute = pathname.startsWith("/api/");
+  const isPublicCatalog = pathname === "/katalog" || pathname.startsWith("/katalog/");
+
+  // Halaman katalog & pricelist publik dapat dibuka pelanggan tanpa login
+  if (isPublicCatalog) {
+    return supabaseResponse;
+  }
 
   if (!isSupabaseConfigured()) {
     if (!isLoginPage && !isApiRoute) {

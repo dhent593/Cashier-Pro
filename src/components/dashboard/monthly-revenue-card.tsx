@@ -22,10 +22,10 @@ export interface MonthlyOrderInput {
   manual_profit?: number;
 }
 
-interface MonthlySummary {
-  key: string; // YYYY-MM
+interface PeriodSummary {
+  key: string;
   year: number;
-  month: number; // 1-12
+  month: number; // 1-12 (0 for yearly summary)
   label: string;
   orderCount: number;
   totalSales: number;
@@ -55,19 +55,30 @@ export function MonthlyRevenueCard({
 }: MonthlyRevenueCardProps) {
   const now = new Date();
   const [selectedYear, setSelectedYear] = useState(now.getFullYear());
-  const [selectedMonth, setSelectedMonth] = useState(now.getMonth() + 1); // 1-12
   const [exporting, setExporting] = useState(false);
 
-  const monthlyMap = useMemo(() => {
-    const map = new Map<string, MonthlySummary>();
+  const { monthlyMap, yearlyMap } = useMemo(() => {
+    const mMap = new Map<string, PeriodSummary>();
+    const yMap = new Map<number, PeriodSummary>();
+
     for (const o of orders) {
       const d = new Date(o.created_at);
       if (Number.isNaN(d.getTime())) continue;
       const year = d.getFullYear();
       const month = d.getMonth() + 1;
-      const key = makeMonthKey(year, month);
-      const existing = map.get(key) ?? {
-        key,
+      const mKey = makeMonthKey(year, month);
+
+      const total = Number(o.grand_total) || 0;
+      const paid =
+        o.payment_status === "paid"
+          ? total
+          : Math.min(total, Math.max(0, Number(o.amount_paid ?? total)));
+      const unpaid = Math.max(0, total - paid);
+      const profit = (Number(o.total_profit) || 0) + (Number(o.manual_profit) || 0);
+
+      // Agregasi bulanan (untuk tabel Rekap Omset Bulanan)
+      const mExisting = mMap.get(mKey) ?? {
+        key: mKey,
         year,
         month,
         label: `${MONTH_NAMES_ID[month - 1]} ${year}`,
@@ -77,45 +88,53 @@ export function MonthlyRevenueCard({
         paidAmount: 0,
         unpaidAmount: 0,
       };
-      const total = Number(o.grand_total) || 0;
-      const paid =
-        o.payment_status === "paid"
-          ? total
-          : Math.min(total, Math.max(0, Number(o.amount_paid ?? total)));
-      const unpaid = Math.max(0, total - paid);
-      const profit = (Number(o.total_profit) || 0) + (Number(o.manual_profit) || 0);
+      mExisting.orderCount += 1;
+      mExisting.totalSales += total;
+      mExisting.totalProfit += profit;
+      mExisting.paidAmount += paid;
+      mExisting.unpaidAmount += unpaid;
+      mMap.set(mKey, mExisting);
 
-      existing.orderCount += 1;
-      existing.totalSales += total;
-      existing.totalProfit += profit;
-      existing.paidAmount += paid;
-      existing.unpaidAmount += unpaid;
-      map.set(key, existing);
+      // Agregasi tahunan (untuk card Omset Tahunan di kiri)
+      const yExisting = yMap.get(year) ?? {
+        key: String(year),
+        year,
+        month: 0,
+        label: String(year),
+        orderCount: 0,
+        totalSales: 0,
+        totalProfit: 0,
+        paidAmount: 0,
+        unpaidAmount: 0,
+      };
+      yExisting.orderCount += 1;
+      yExisting.totalSales += total;
+      yExisting.totalProfit += profit;
+      yExisting.paidAmount += paid;
+      yExisting.unpaidAmount += unpaid;
+      yMap.set(year, yExisting);
     }
-    return map;
+
+    return { monthlyMap: mMap, yearlyMap: yMap };
   }, [orders]);
 
   const recapRows = useMemo(
-    () =>
-      Array.from(monthlyMap.values()).sort((a, b) =>
-        b.key.localeCompare(a.key)
-      ),
+    () => Array.from(monthlyMap.values()).sort((a, b) => b.key.localeCompare(a.key)),
     [monthlyMap]
   );
 
   const yearOptions = useMemo(() => {
     const years = new Set<number>([now.getFullYear()]);
-    for (const r of recapRows) years.add(r.year);
+    for (const y of yearlyMap.keys()) years.add(y);
     years.add(selectedYear);
     return Array.from(years).sort((a, b) => b - a);
-  }, [recapRows, selectedYear]);
+  }, [yearlyMap, selectedYear]);
 
-  const selectedKey = makeMonthKey(selectedYear, selectedMonth);
-  const selectedData: MonthlySummary = monthlyMap.get(selectedKey) ?? {
-    key: selectedKey,
+  const selectedData: PeriodSummary = yearlyMap.get(selectedYear) ?? {
+    key: String(selectedYear),
     year: selectedYear,
-    month: selectedMonth,
-    label: `${MONTH_NAMES_ID[selectedMonth - 1]} ${selectedYear}`,
+    month: 0,
+    label: String(selectedYear),
     orderCount: 0,
     totalSales: 0,
     totalProfit: 0,
@@ -123,24 +142,11 @@ export function MonthlyRevenueCard({
     unpaidAmount: 0,
   };
 
-  // Perbandingan bulan sebelumnya (MoM)
-  const prevMonthDate = new Date(selectedYear, selectedMonth - 2, 1);
-  const prevKey = makeMonthKey(
-    prevMonthDate.getFullYear(),
-    prevMonthDate.getMonth() + 1
-  );
-  const prevSales = monthlyMap.get(prevKey)?.totalSales ?? 0;
-  const prevLabel = `${MONTH_NAMES_ID[prevMonthDate.getMonth()]} ${prevMonthDate.getFullYear()}`;
-  const momPct =
-    prevSales > 0
-      ? ((selectedData.totalSales - prevSales) / prevSales) * 100
-      : null;
-
-  const shiftMonth = (delta: number) => {
-    const d = new Date(selectedYear, selectedMonth - 1 + delta, 1);
-    setSelectedYear(d.getFullYear());
-    setSelectedMonth(d.getMonth() + 1);
-  };
+  // Perbandingan tahun sebelumnya (YoY)
+  const prevYear = selectedYear - 1;
+  const prevSales = yearlyMap.get(prevYear)?.totalSales ?? 0;
+  const yoyPct =
+    prevSales > 0 ? ((selectedData.totalSales - prevSales) / prevSales) * 100 : null;
 
   const handleExportExcel = async () => {
     if (!recapRows.length) {
@@ -192,10 +198,10 @@ export function MonthlyRevenueCard({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      {/* LEFT: Card Omset Bulanan */}
+      {/* LEFT: Card Omset per Tahun */}
       <div className="lg:col-span-5 bg-white rounded-2xl shadow-card p-5 sm:p-6 flex flex-col justify-between gap-4 border border-slate-100">
         <div className="space-y-4">
-          {/* Header & Selector */}
+          {/* Header & Selector Tahun */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-full bg-brand text-white flex items-center justify-center shadow-sm shadow-brand/30 shrink-0">
@@ -203,7 +209,7 @@ export function MonthlyRevenueCard({
               </div>
               <div>
                 <h3 className="text-sm sm:text-base font-bold text-slate-800 leading-tight">
-                  Omset Bulanan
+                  Omset Tahunan
                 </h3>
                 <p className="text-[11px] text-slate-400">{activeBranchName}</p>
               </div>
@@ -212,29 +218,17 @@ export function MonthlyRevenueCard({
             <div className="inline-flex items-center gap-1 bg-slate-100 rounded-xl p-1">
               <button
                 type="button"
-                onClick={() => shiftMonth(-1)}
-                title="Bulan sebelumnya"
+                onClick={() => setSelectedYear((y) => y - 1)}
+                title="Tahun sebelumnya"
                 className="w-7 h-7 rounded-lg hover:bg-white text-slate-600 flex items-center justify-center transition"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
               <select
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(Number(e.target.value))}
-                aria-label="Pilih bulan"
-                className="bg-transparent text-xs font-bold text-slate-700 px-1 py-1 focus:outline-none cursor-pointer"
-              >
-                {MONTH_NAMES_ID.map((m, idx) => (
-                  <option key={m} value={idx + 1}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-              <select
                 value={selectedYear}
                 onChange={(e) => setSelectedYear(Number(e.target.value))}
                 aria-label="Pilih tahun"
-                className="bg-transparent text-xs font-bold text-slate-700 px-1 py-1 focus:outline-none cursor-pointer"
+                className="bg-transparent text-xs font-bold text-slate-700 px-2 py-1 focus:outline-none cursor-pointer"
               >
                 {yearOptions.map((y) => (
                   <option key={y} value={y}>
@@ -244,8 +238,8 @@ export function MonthlyRevenueCard({
               </select>
               <button
                 type="button"
-                onClick={() => shiftMonth(1)}
-                title="Bulan berikutnya"
+                onClick={() => setSelectedYear((y) => y + 1)}
+                title="Tahun berikutnya"
                 className="w-7 h-7 rounded-lg hover:bg-white text-slate-600 flex items-center justify-center transition"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -253,43 +247,43 @@ export function MonthlyRevenueCard({
             </div>
           </div>
 
-          {/* Nominal Utama + Badge MoM */}
+          {/* Nominal Utama + Badge YoY */}
           <div className="p-4 rounded-2xl bg-brand-light space-y-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-brand-active block">
-              Total Omset {selectedData.label}
+              Total Omset Tahun {selectedYear}
             </span>
             <p className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight tabular-nums break-words">
               {fmtMoney(selectedData.totalSales, currency)}
             </p>
             <div className="flex flex-wrap items-center gap-2 text-[11px]">
-              {momPct !== null ? (
+              {yoyPct !== null ? (
                 <span
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold ${
-                    momPct >= 0
+                    yoyPct >= 0
                       ? "bg-emerald-100 text-emerald-700"
                       : "bg-red-100 text-red-700"
                   }`}
                 >
-                  {momPct >= 0 ? (
+                  {yoyPct >= 0 ? (
                     <TrendingUp className="w-3 h-3" />
                   ) : (
                     <TrendingDown className="w-3 h-3" />
                   )}
-                  {momPct >= 0 ? "+" : ""}
-                  {momPct.toFixed(1).replace(".", ",")}% vs {prevLabel}
+                  {yoyPct >= 0 ? "+" : ""}
+                  {yoyPct.toFixed(1).replace(".", ",")}% vs {prevYear}
                 </span>
               ) : (
-                <span className="text-slate-500">
+                <span className="text-slate-600">
                   {selectedData.orderCount > 0
-                    ? `Bulan sebelumnya (${prevLabel}) Rp 0`
-                    : `Belum ada nota selesai di ${selectedData.label}`}
+                    ? `Tahun sebelumnya (${prevYear}) Rp 0`
+                    : `Belum ada nota selesai di tahun ${selectedYear}`}
                 </span>
               )}
             </div>
           </div>
         </div>
 
-        {/* Rincian Angka Bulan Terpilih */}
+        {/* Rincian Angka Tahun Terpilih (borderless, warna tegas) */}
         <div className="grid grid-cols-2 gap-2.5 text-xs">
           <div className="p-3 rounded-xl bg-slate-100/90">
             <span className="text-[10.5px] font-semibold text-slate-500 block">
@@ -334,7 +328,8 @@ export function MonthlyRevenueCard({
               Rekap Omset Bulanan
             </h3>
             <p className="text-[11px] text-slate-400">
-              Klik salah satu baris bulan untuk melihat detail pada kartu di samping.
+              Klik salah satu baris untuk melihat ringkasan tahun tersebut pada kartu di
+              samping.
             </p>
           </div>
           <button
@@ -362,17 +357,14 @@ export function MonthlyRevenueCard({
             <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
               {recapRows.length ? (
                 recapRows.map((row) => {
-                  const isActive = row.key === selectedKey;
+                  const isActiveYear = row.year === selectedYear;
                   return (
                     <tr
                       key={row.key}
-                      onClick={() => {
-                        setSelectedYear(row.year);
-                        setSelectedMonth(row.month);
-                      }}
+                      onClick={() => setSelectedYear(row.year)}
                       className={`cursor-pointer transition ${
-                        isActive
-                          ? "bg-brand-light/70 text-brand-active"
+                        isActiveYear
+                          ? "bg-brand-light/75 text-brand-active"
                           : "hover:bg-slate-50/80 text-slate-700"
                       }`}
                     >

@@ -60,6 +60,7 @@ export interface Profile {
 export interface Category {
   id: string;
   name: string;
+  slug?: string | null;
   created_at: string;
 }
 
@@ -74,9 +75,42 @@ export interface Product {
   min_stock: number;
   image_url: string | null;
   is_active: boolean;
+  show_in_catalog?: boolean;
+  catalog_description?: string;
+  hide_price?: boolean;
   created_at: string;
   updated_at: string;
-  categories?: Pick<Category, "id" | "name"> | null;
+  categories?: Pick<Category, "id" | "name" | "slug"> | null;
+}
+
+export interface CatalogPackageItem {
+  id: string;
+  package_id: string;
+  product_id: string | null;
+  item_name: string;
+  qty: number;
+  unit: string;
+  note: string;
+  sort_order: number;
+}
+
+export interface CatalogPackage {
+  id: string;
+  slug: string;
+  category_id: string | null;
+  name: string;
+  badge: string;
+  description: string;
+  image_url: string | null;
+  compare_price: number;
+  package_price: number;
+  hide_price: boolean;
+  is_active: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  categories?: Pick<Category, "id" | "name" | "slug"> | null;
+  catalog_package_items?: CatalogPackageItem[];
 }
 
 export interface ProductWithStock extends Product {

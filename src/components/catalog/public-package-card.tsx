@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Check, ExternalLink, MessageCircle, Package } from "lucide-react";
 import { fmtMoney, formatDays } from "@/lib/format";
+import { STORE_WA_INTL } from "@/lib/branding";
 import { normalizeWaPhone } from "@/lib/receipt";
 import type { PublicPackage, PublicStoreInfo } from "@/lib/catalog";
 
@@ -18,13 +19,13 @@ export function PublicPackageCard({ pkg, store }: PublicPackageCardProps) {
       ? pkg.compare_price - pkg.package_price
       : 0;
 
-  const waPhone = normalizeWaPhone(store.phone);
+  const waPhone = normalizeWaPhone(store.phone) || STORE_WA_INTL;
   const waMsg = encodeURIComponent(
     `Halo *${store.store_name}*, saya tertarik dengan paket *${pkg.name}*${
       pkg.hide_price ? "" : ` (${fmtMoney(pkg.package_price, currency)})`
     }. Mohon info ketersediaan dan jadwal pemasangannya.`
   );
-  const waUrl = waPhone ? `https://wa.me/${waPhone}?text=${waMsg}` : `https://wa.me/?text=${waMsg}`;
+  const waUrl = `https://wa.me/${waPhone}?text=${waMsg}`;
 
   return (
     <div className="bg-white rounded-3xl shadow-card border border-slate-100 overflow-hidden flex flex-col justify-between transition hover:-translate-y-0.5 hover:shadow-lg">

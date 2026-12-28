@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, Check, MessageCircle, Package } from "lucide-react";
 import { getPublicCatalogData } from "@/lib/catalog";
 import { fmtMoney, formatDays } from "@/lib/format";
-import { STORE_SERVICES_TAGLINE } from "@/lib/branding";
+import { STORE_SERVICES_TAGLINE, STORE_WA_INTL } from "@/lib/branding";
 import { normalizeWaPhone } from "@/lib/receipt";
 
 export const dynamic = "force-dynamic";
@@ -47,7 +47,7 @@ export default async function PublicPackageDetailPage({
       ? pkg.compare_price - pkg.package_price
       : 0;
 
-  const waPhone = normalizeWaPhone(store.phone);
+  const waPhone = normalizeWaPhone(store.phone) || STORE_WA_INTL;
   const waMsg = encodeURIComponent(
     `Halo *${store.store_name}*, saya ingin memesan paket *${pkg.name}*${
       pkg.hide_price ? "" : ` (${fmtMoney(pkg.package_price, currency)})`
@@ -55,7 +55,7 @@ export default async function PublicPackageDetailPage({
       .map((it) => `- ${formatDays(it.qty)} ${it.unit} ${it.item_name}`)
       .join("\n")}\n\nMohon info jadwal & ketersediaannya.`
   );
-  const waUrl = waPhone ? `https://wa.me/${waPhone}?text=${waMsg}` : `https://wa.me/?text=${waMsg}`;
+  const waUrl = `https://wa.me/${waPhone}?text=${waMsg}`;
 
   return (
     <div className="min-h-screen w-full bg-surface text-slate-800">

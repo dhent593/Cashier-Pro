@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { fmtMoney, formatDays } from "@/lib/format";
-import { STORE_SERVICES_TAGLINE } from "@/lib/branding";
+import { STORE_SERVICES_TAGLINE, STORE_WA_INTL } from "@/lib/branding";
 import { normalizeWaPhone } from "@/lib/receipt";
 import { PublicPackageCard } from "@/components/catalog/public-package-card";
 import type {
@@ -70,16 +70,12 @@ export function PublicCatalogView({
     });
   }, [packages, activeCategory, search]);
 
-  const waPhone = normalizeWaPhone(store.phone);
-  const storeWaUrl = waPhone
-    ? `https://wa.me/${waPhone}?text=${encodeURIComponent(
-        `Halo *${store.store_name}*, saya ingin bertanya tentang katalog & pricelist${
-          activeCategory ? ` ${activeCategory.name}` : ""
-        }.`
-      )}`
-    : `https://wa.me/?text=${encodeURIComponent(
-        `Halo *${store.store_name}*, saya ingin bertanya tentang pricelist.`
-      )}`;
+  const waPhone = normalizeWaPhone(store.phone) || STORE_WA_INTL;
+  const storeWaUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(
+    `Halo *${store.store_name}*, saya ingin bertanya tentang katalog & pricelist${
+      activeCategory ? ` ${activeCategory.name}` : ""
+    }.`
+  )}`;
 
   const productWaUrl = (p: PublicProduct) => {
     const text = encodeURIComponent(
@@ -87,7 +83,7 @@ export function PublicCatalogView({
         p.hide_price ? "" : ` - ${fmtMoney(p.selling_price, currency)}`
       }. Apakah masih tersedia?`
     );
-    return waPhone ? `https://wa.me/${waPhone}?text=${text}` : `https://wa.me/?text=${text}`;
+    return `https://wa.me/${waPhone}?text=${text}`;
   };
 
   const handleCopyLink = async () => {

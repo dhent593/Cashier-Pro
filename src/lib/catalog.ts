@@ -1,5 +1,6 @@
 import "server-only";
 import { createAdminClient, isAdminKeyConfigured } from "@/lib/supabase/admin";
+import { STORE_WA_NUMBER } from "@/lib/branding";
 import type { CurrencySymbol } from "@/types/database";
 
 export interface PublicCategory {
@@ -65,7 +66,7 @@ export function slugifyText(input: string): string {
 const FALLBACK_STORE: PublicStoreInfo = {
   store_name: "In-Tech",
   currency: "Rp",
-  phone: "",
+  phone: STORE_WA_NUMBER,
   address: "",
 };
 
@@ -125,7 +126,7 @@ export async function getPublicCatalogData(): Promise<{
   const store: PublicStoreInfo = {
     store_name: settingsRes.data?.store_name ?? FALLBACK_STORE.store_name,
     currency: (settingsRes.data?.currency as CurrencySymbol) ?? "Rp",
-    phone: branchRes.data?.phone ?? "",
+    phone: STORE_WA_NUMBER,
     address: branchRes.data?.address ?? "",
   };
 

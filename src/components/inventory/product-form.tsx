@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
+import { formatBytes, optimizeAndCropImage } from "@/lib/image-optimize";
 import { fmtMoney, formatThousandInput, parseThousandInput } from "@/lib/format";
 import { CategoryManagerModal } from "@/components/inventory/category-manager-modal";
 import type { Branch, Category, CurrencySymbol } from "@/types/database";
@@ -59,32 +60,42 @@ export function ProductForm({
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-      toast.error("Format gambar harus JPG, PNG, atau WebP.");
-      return;
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      toast.error("Ukuran gambar maksimal 2 MB.");
-      return;
-    }
 
     setUploading(true);
     try {
+      // Auto crop tengah 1:1 (800x800) & kompres WebP agar hemat storage & ringan dibuka
+      const opt = await optimizeAndCropImage(file, {
+        targetWidth: 800,
+        targetHeight: 800,
+        quality: 0.8,
+      });
+
       const supabase = createClient();
-      const ext = file.name.split(".").pop() || "jpg";
+      const ext = opt.file.type === "image/webp" ? "webp" : "jpg";
       const filePath = `products/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
       const { error } = await supabase.storage
         .from("product-images")
-        .upload(filePath, file, { upsert: false });
+        .upload(filePath, opt.file, {
+          upsert: false,
+          contentType: opt.file.type,
+          cacheControl: "31536000",
+        });
 
       if (error) {
         toast.error("Upload gagal: " + error.message);
       } else {
         const { data } = supabase.storage.from("product-images").getPublicUrl(filePath);
         setImageUrl(data.publicUrl);
-        toast.success("Gambar produk berhasil diunggah");
+        toast.success(
+          `Foto dioptimalkan (${formatBytes(opt.originalSize)} → ${formatBytes(
+            opt.optimizedSize
+          )}, ${opt.width}×${opt.height}px) & diunggah!`
+        );
       }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal memproses foto produk.");
     } finally {
       setUploading(false);
     }

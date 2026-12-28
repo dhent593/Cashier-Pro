@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ImagePlus, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
+import { formatBytes, optimizeAndCropImage } from "@/lib/image-optimize";
 import {
   fmtMoney,
   formatDays,
@@ -208,27 +209,45 @@ export function PackageModal({
 
   const handleUploadImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    if (file.size > 3 * 1024 * 1024) {
-      toast.error("Ukuran foto maksimal 3 MB.");
-      return;
-    }
-    setUploadingImg(true);
-    const supabase = createClient();
-    const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
-    const filePath = `packages/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-    const { error } = await supabase.storage
-      .from("product-images")
-      .upload(filePath, file, { upsert: true });
 
-    if (error) {
-      toast.error(`Gagal unggah foto: ${error.message}`);
-    } else {
-      const { data: pub } = supabase.storage.from("product-images").getPublicUrl(filePath);
-      setImageUrl(pub.publicUrl);
-      toast.success("Foto paket berhasil diunggah!");
+    setUploadingImg(true);
+    try {
+      // Auto crop tengah 16:10 (960x600) & kompres WebP untuk banner kartu paket
+      const opt = await optimizeAndCropImage(file, {
+        targetWidth: 960,
+        targetHeight: 600,
+        quality: 0.8,
+      });
+
+      const supabase = createClient();
+      const ext = opt.file.type === "image/webp" ? "webp" : "jpg";
+      const filePath = `packages/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const { error } = await supabase.storage
+        .from("product-images")
+        .upload(filePath, opt.file, {
+          upsert: true,
+          contentType: opt.file.type,
+          cacheControl: "31536000",
+        });
+
+      if (error) {
+        toast.error(`Gagal unggah foto: ${error.message}`);
+      } else {
+        const { data: pub } = supabase.storage.from("product-images").getPublicUrl(filePath);
+        setImageUrl(pub.publicUrl);
+        toast.success(
+          `Foto paket dioptimalkan (${formatBytes(opt.originalSize)} → ${formatBytes(
+            opt.optimizedSize
+          )}, ${opt.width}×${opt.height}px)!`
+        );
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal memproses foto paket.");
+    } finally {
+      setUploadingImg(false);
     }
-    setUploadingImg(false);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {

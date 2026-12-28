@@ -254,7 +254,7 @@ export function MonthlyRevenueCard({
           </div>
 
           {/* Nominal Utama + Badge MoM */}
-          <div className="p-4 rounded-2xl bg-brand-light/50 border border-brand/15 space-y-2">
+          <div className="p-4 rounded-2xl bg-brand-light space-y-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-brand-active block">
               Total Omset {selectedData.label}
             </span>
@@ -291,35 +291,35 @@ export function MonthlyRevenueCard({
 
         {/* Rincian Angka Bulan Terpilih */}
         <div className="grid grid-cols-2 gap-2.5 text-xs">
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-            <span className="text-[10.5px] font-semibold text-slate-400 block">
+          <div className="p-3 rounded-xl bg-slate-100/90">
+            <span className="text-[10.5px] font-semibold text-slate-500 block">
               Jumlah Nota
             </span>
             <strong className="text-sm font-extrabold text-slate-800 mt-0.5 block">
               #{selectedData.orderCount}
             </strong>
           </div>
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-            <span className="text-[10.5px] font-semibold text-slate-400 block">
+          <div className="p-3 rounded-xl bg-slate-100/90">
+            <span className="text-[10.5px] font-semibold text-slate-500 block">
               Estimasi Profit
             </span>
             <strong className="text-sm font-extrabold text-slate-800 mt-0.5 block tabular-nums">
               {fmtMoney(selectedData.totalProfit, currency)}
             </strong>
           </div>
-          <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-100">
-            <span className="text-[10.5px] font-semibold text-emerald-700 block">
+          <div className="p-3 rounded-xl bg-emerald-100/80">
+            <span className="text-[10.5px] font-semibold text-emerald-800 block">
               Kas Masuk (Lunas/DP)
             </span>
-            <strong className="text-sm font-extrabold text-emerald-700 mt-0.5 block tabular-nums">
+            <strong className="text-sm font-extrabold text-emerald-800 mt-0.5 block tabular-nums">
               {fmtMoney(selectedData.paidAmount, currency)}
             </strong>
           </div>
-          <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-100">
-            <span className="text-[10.5px] font-semibold text-amber-700 block">
+          <div className="p-3 rounded-xl bg-amber-100/85">
+            <span className="text-[10.5px] font-semibold text-amber-800 block">
               Piutang (Tempo)
             </span>
-            <strong className="text-sm font-extrabold text-amber-700 mt-0.5 block tabular-nums">
+            <strong className="text-sm font-extrabold text-amber-800 mt-0.5 block tabular-nums">
               {fmtMoney(selectedData.unpaidAmount, currency)}
             </strong>
           </div>

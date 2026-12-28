@@ -26,13 +26,16 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { fmtCompact, fmtMoney } from "@/lib/format";
+import { fmtCompact, fmtMoney, formatDate } from "@/lib/format";
 import { KpiCard } from "@/components/ui/kpi-card";
+import { MonthlyRevenueCard } from "@/components/dashboard/monthly-revenue-card";
 import type { CurrencySymbol, UserRole } from "@/types/database";
 
 interface DashboardOrderRow {
   created_at: string;
   grand_total: number;
+  amount_paid?: number;
+  payment_status?: string;
   total_profit: number;
   manual_profit?: number;
   has_manual_items?: boolean;
@@ -64,6 +67,16 @@ interface DashboardClientProps {
 
 const PIE_COLORS = ["#c94c52", "#64748b", "#963036", "#e08a8e", "#475569"];
 
+type RangeOption = 7 | 30 | 90 | 365 | "all";
+
+const RANGE_OPTIONS: { value: RangeOption; label: string; title: string }[] = [
+  { value: 7, label: "7 Hr", title: "7 Hari" },
+  { value: 30, label: "30 Hr", title: "30 Hari" },
+  { value: 90, label: "90 Hr", title: "90 Hari" },
+  { value: 365, label: "1 Thn", title: "1 Tahun" },
+  { value: "all", label: "Semua", title: "Semua Waktu" },
+];
+
 export function DashboardClient({
   orders,
   orderItems,
@@ -73,16 +86,32 @@ export function DashboardClient({
   currency,
   role,
 }: DashboardClientProps) {
-  const [rangeDays, setRangeDays] = useState<7 | 30 | 90>(7);
+  const [rangeDays, setRangeDays] = useState<RangeOption>("all");
   const [chartType, setChartType] = useState<"bar" | "line">("bar");
 
   // Selaraskan cutoff ke awal hari (00:00:00) agar total KPI selalu sama dengan jumlah batang grafik
   const cutoffMs = useMemo(() => {
+    if (rangeDays === "all") return 0;
     const start = new Date();
     start.setHours(0, 0, 0, 0);
     start.setDate(start.getDate() - (rangeDays - 1));
     return start.getTime();
   }, [rangeDays]);
+
+  const rangeTitle = useMemo(
+    () => RANGE_OPTIONS.find((r) => r.value === rangeDays)?.title ?? "7 Hari",
+    [rangeDays]
+  );
+
+  const latestOrderDate = useMemo(() => {
+    if (!orders.length) return null;
+    let maxT = 0;
+    for (const o of orders) {
+      const t = new Date(o.created_at).getTime();
+      if (t > maxT) maxT = t;
+    }
+    return maxT > 0 ? new Date(maxT) : null;
+  }, [orders]);
 
   const filteredOrders = useMemo(
     () => orders.filter((o) => new Date(o.created_at).getTime() >= cutoffMs),
@@ -117,10 +146,65 @@ export function DashboardClient({
     return { totalSales, totalProfit, catalogProfit, manualProfit, hasManual, count, aov };
   }, [filteredOrders]);
 
-  // Buat timeline penuh agar transisi 7 / 30 / 90 hari terlihat jelas dan proporsional
+  // Buat timeline penuh agar transisi 7 / 30 / 90 hari / 1 tahun / semua waktu terlihat jelas
   const trendData = useMemo(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
+
+    // Bulanan untuk rentang 1 Tahun atau Semua Waktu
+    if (rangeDays === 365 || rangeDays === "all") {
+      if (rangeDays === "all") {
+        if (!filteredOrders.length) return [];
+        const monthMap = new Map<string, { label: string; sales: number; count: number; sortKey: number }>();
+        for (const o of filteredOrders) {
+          const d = new Date(o.created_at);
+          const sortKey = d.getFullYear() * 100 + d.getMonth();
+          const key = String(sortKey);
+          const prev = monthMap.get(key) ?? {
+            label: d.toLocaleDateString("id-ID", { month: "short", year: "2-digit" }),
+            sales: 0,
+            count: 0,
+            sortKey,
+          };
+          prev.sales += Number(o.grand_total || 0);
+          prev.count += 1;
+          monthMap.set(key, prev);
+        }
+        return Array.from(monthMap.values())
+          .sort((a, b) => a.sortKey - b.sortKey)
+          .map((m) => ({
+            label: m.label,
+            sales: Math.round(m.sales),
+            aov: Math.round(m.count > 0 ? m.sales / m.count : 0),
+          }));
+      }
+
+      // 12 bulan terakhir (termasuk bulan berjalan)
+      const monthMap = new Map<string, { label: string; sales: number; count: number }>();
+      for (let i = 11; i >= 0; i--) {
+        const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+        monthMap.set(key, {
+          label: d.toLocaleDateString("id-ID", { month: "short", year: "2-digit" }),
+          sales: 0,
+          count: 0,
+        });
+      }
+      for (const o of filteredOrders) {
+        const d = new Date(o.created_at);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+        const entry = monthMap.get(key);
+        if (entry) {
+          entry.sales += Number(o.grand_total || 0);
+          entry.count += 1;
+        }
+      }
+      return Array.from(monthMap.values()).map((m) => ({
+        label: m.label,
+        sales: Math.round(m.sales),
+        aov: Math.round(m.count > 0 ? m.sales / m.count : 0),
+      }));
+    }
 
     if (rangeDays === 90) {
       // 13 bucket mingguan (mencakup penuh 91 hari agar tidak ada transaksi yang terpotong)
@@ -185,7 +269,10 @@ export function DashboardClient({
   }, [filteredOrders, rangeDays]);
 
   const canSeeSales = ["owner", "admin", "kasir"].includes(role);
-  const rangeIndex = rangeDays === 7 ? 0 : rangeDays === 30 ? 1 : 2;
+  const rangeIndex = Math.max(
+    0,
+    RANGE_OPTIONS.findIndex((r) => r.value === rangeDays)
+  );
 
   return (
     <div className="space-y-6 fade-in">
@@ -198,47 +285,71 @@ export function DashboardClient({
           </p>
         </div>
         {canSeeSales && (
-          <div className="relative inline-grid grid-cols-3 rounded-xl bg-white shadow-sm border border-slate-100 p-1 w-fit">
+          <div className="relative inline-grid grid-cols-5 rounded-xl bg-white shadow-sm border border-slate-100 p-1 w-fit max-w-full">
             <span
-              className="absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/3)] rounded-lg bg-brand shadow-sm transition-transform duration-300 ease-out"
+              className="absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/5)] rounded-lg bg-brand shadow-sm transition-transform duration-300 ease-out"
               style={{ transform: `translateX(${rangeIndex * 100}%)` }}
             />
-            {([7, 30, 90] as const).map((d) => (
+            {RANGE_OPTIONS.map((opt) => (
               <button
-                key={d}
+                key={String(opt.value)}
                 type="button"
-                onClick={() => setRangeDays(d)}
-                className={`relative z-10 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors duration-200 whitespace-nowrap ${
-                  rangeDays === d
+                onClick={() => setRangeDays(opt.value)}
+                title={opt.title}
+                className={`relative z-10 px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors duration-200 whitespace-nowrap ${
+                  rangeDays === opt.value
                     ? "text-white"
                     : "text-slate-500 hover:text-slate-700"
                 }`}
               >
-                {d} Hari
+                {opt.label}
               </button>
             ))}
           </div>
         )}
       </div>
 
+      {/* Info jika ada nota selesai di luar rentang tanggal terpilih */}
+      {canSeeSales && filteredOrders.length === 0 && orders.length > 0 && rangeDays !== "all" && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900">
+          <div>
+            <p className="font-bold">
+              Belum ada transaksi selesai pada rentang {rangeTitle}.
+            </p>
+            <p className="text-amber-800 mt-0.5">
+              Ditemukan <strong>{orders.length} transaksi selesai</strong> di periode lain
+              {latestOrderDate ? ` (terbaru: ${formatDate(latestOrderDate)})` : ""}. Nota
+              berstatus <strong>Void</strong> tidak dihitung dalam penjualan.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRangeDays("all")}
+            className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold transition shrink-0 w-fit"
+          >
+            Lihat Semua Data →
+          </button>
+        </div>
+      )}
+
       {/* KPI Grid (re-animate halus saat ganti rentang waktu) */}
       {canSeeSales && (
         <div
-          key={`kpi-${rangeDays}`}
+          key={`kpi-${String(rangeDays)}`}
           className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 fade-in"
         >
           <KpiCard
             label="Penjualan"
             value={fmtMoney(kpis.totalSales, currency)}
             title={fmtMoney(kpis.totalSales, currency)}
-            subLabel={`Total kotor (${rangeDays} hari)`}
+            subLabel={`Total kotor (${rangeTitle})`}
             icon={ShoppingBag}
             href="/sales"
           />
           <KpiCard
             label="Jumlah Order"
             value={`#${kpis.count}`}
-            subLabel={`Transaksi selesai (${rangeDays} hari)`}
+            subLabel={`Transaksi selesai (${rangeTitle})`}
             icon={Hash}
             href="/sales"
           />
@@ -272,13 +383,22 @@ export function DashboardClient({
         </div>
       )}
 
+      {/* Omset Bulanan & Rekap Bulanan */}
+      {canSeeSales && (
+        <MonthlyRevenueCard
+          orders={orders}
+          activeBranchName={activeBranchName}
+          currency={currency}
+        />
+      )}
+
       {/* Charts Row */}
       {canSeeSales && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-7 bg-white rounded-2xl shadow-card p-5 sm:p-6">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-sm sm:text-base font-bold text-slate-800">
-                Tren Penjualan ({rangeDays} Hari)
+                Tren Penjualan ({rangeTitle})
               </h3>
               <div className="flex items-center gap-1.5">
                 <button
@@ -326,7 +446,7 @@ export function DashboardClient({
                       <YAxis
                         tick={{ fontSize: 10, fill: "#64748b" }}
                         tickFormatter={(v: number) => fmtCompact(v, currency)}
-                        width={76}
+                        width={84}
                       />
                       <Tooltip
                         formatter={(val: number) => fmtMoney(val, currency)}
@@ -370,7 +490,7 @@ export function DashboardClient({
                       <YAxis
                         tick={{ fontSize: 10, fill: "#64748b" }}
                         tickFormatter={(v: number) => fmtCompact(v, currency)}
-                        width={76}
+                        width={84}
                       />
                       <Tooltip
                         formatter={(val: number) => fmtMoney(val, currency)}
@@ -419,7 +539,7 @@ export function DashboardClient({
 
           <div className="lg:col-span-5 bg-white rounded-2xl shadow-card p-5 sm:p-6 flex flex-col">
             <h3 className="text-sm sm:text-base font-bold text-slate-800 text-center mb-4">
-              Top 5 Produk Terjual ({rangeDays} Hari)
+              Top 5 Produk Terjual ({rangeTitle})
             </h3>
             <div className="h-[280px] sm:h-[300px] w-full flex-1">
               {topProducts.length ? (

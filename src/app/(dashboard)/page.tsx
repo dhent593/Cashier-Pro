@@ -9,6 +9,8 @@ interface OrderWithItemsRow {
   id: string;
   created_at: string;
   grand_total: number;
+  amount_paid?: number;
+  payment_status?: string;
   total_profit: number;
   sales_order_items?: {
     product_id: string | null;
@@ -24,21 +26,20 @@ export default async function DashboardPage() {
   const ctx = await getAppContext();
   const supabase = await createClient();
 
-  const ninetyOneDaysAgo = new Date(Date.now() - 92 * 86400000).toISOString();
   const canSeeSales = ["owner", "admin", "kasir"].includes(ctx.profile.role);
 
-  // Semua query dijalankan paralel dalam 1 round-trip (tanpa waterfall sales_orders -> sales_order_items)
+  // Ambil hingga 2.000 transaksi selesai terbaru (termasuk nota backdated) dalam 1 round-trip paralel
   const [ordersRes, stocksRes, receivablesRes] = await Promise.all([
     canSeeSales && ctx.activeBranchId
       ? supabase
           .from("sales_orders")
           .select(
-            "id, created_at, grand_total, total_profit, sales_order_items(product_id, product_name_snapshot, qty, unit_price, unit_cost, discount_per_unit)"
+            "id, created_at, grand_total, amount_paid, payment_status, total_profit, sales_order_items(product_id, product_name_snapshot, qty, unit_price, unit_cost, discount_per_unit)"
           )
           .eq("branch_id", ctx.activeBranchId)
           .eq("status", "completed")
-          .gte("created_at", ninetyOneDaysAgo)
-          .order("created_at", { ascending: true })
+          .order("created_at", { ascending: false })
+          .limit(2000)
       : Promise.resolve({ data: [] as OrderWithItemsRow[] }),
     ctx.activeBranchId
       ? supabase
@@ -92,7 +93,12 @@ export default async function DashboardPage() {
     return {
       id: o.id,
       created_at: o.created_at,
-      grand_total: o.grand_total,
+      grand_total: Number(o.grand_total) || 0,
+      amount_paid:
+        o.payment_status === "paid"
+          ? Number(o.grand_total) || 0
+          : Math.min(Number(o.grand_total) || 0, Number(o.amount_paid) || 0),
+      payment_status: o.payment_status ?? "paid",
       total_profit: Number(o.total_profit) || 0,
       manual_profit: manualProfit,
       has_manual_items: hasManualItems,

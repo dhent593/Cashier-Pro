@@ -29,6 +29,7 @@ interface PublicCatalogViewProps {
   products: PublicProduct[];
   packages: PublicPackage[];
   activeCategory?: PublicCategory | null;
+  packagesOnly?: boolean;
 }
 
 export function PublicCatalogView({
@@ -37,6 +38,7 @@ export function PublicCatalogView({
   products,
   packages,
   activeCategory = null,
+  packagesOnly = false,
 }: PublicCatalogViewProps) {
   const currency = store.currency;
   const [search, setSearch] = useState("");
@@ -70,10 +72,18 @@ export function PublicCatalogView({
     });
   }, [packages, activeCategory, search]);
 
+  const isSearching = search.trim().length > 0;
+  const visiblePackages =
+    packagesOnly || isSearching ? filteredPackages : filteredPackages.slice(0, 3);
+  const hasMorePackages =
+    !packagesOnly && !isSearching && filteredPackages.length > 3;
+
   const waPhone = normalizeWaPhone(store.phone) || STORE_WA_INTL;
   const storeWaUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(
-    `Halo *${store.store_name}*, saya ingin bertanya tentang katalog & pricelist${
-      activeCategory ? ` ${activeCategory.name}` : ""
+    `Halo *${store.store_name}*, saya ingin bertanya tentang ${
+      packagesOnly
+        ? "paket bundling"
+        : `katalog & pricelist${activeCategory ? ` ${activeCategory.name}` : ""}`
     }.`
   )}`;
 
@@ -97,8 +107,8 @@ export function PublicCatalogView({
 
   return (
     <div className="min-h-screen w-full bg-surface text-slate-800">
-      {/* Header Publik Branded IN-TECH */}
-      <header className="bg-white border-b border-slate-200/80 sticky top-0 z-30 shadow-xs no-print">
+      {/* Header Publik Branded IN-TECH (fixed agar tidak ikut ter-scroll) */}
+      <header className="bg-white/95 backdrop-blur-md border-b border-slate-200/80 fixed top-0 left-0 right-0 z-40 shadow-xs no-print">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <Link href="/katalog" className="flex items-center gap-3 min-w-0">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -109,10 +119,14 @@ export function PublicCatalogView({
             />
             <div className="min-w-0">
               <p className="text-xs sm:text-sm font-extrabold text-slate-800 truncate">
-                {activeCategory ? `Katalog ${activeCategory.name}` : `Pricelist & Katalog`}
+                {packagesOnly
+                  ? "Paket Bundling"
+                  : activeCategory
+                  ? `Katalog ${activeCategory.name}`
+                  : "Pricelist & Katalog"}
               </p>
               <p className="text-[9.5px] sm:text-[10px] font-semibold text-slate-500 truncate max-w-md">
-                {STORE_SERVICES_TAGLINE}
+                {STORE_SERVICES_TAGLINE.replace(/,/g, ", ")}
               </p>
             </div>
           </Link>
@@ -147,7 +161,7 @@ export function PublicCatalogView({
       {/* Main Content (printable area A4) */}
       <main
         id="receipt-print-area"
-        className="invoice-paper-a4 max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6"
+        className="invoice-paper-a4 max-w-7xl mx-auto px-4 sm:px-6 pt-[124px] sm:pt-[86px] pb-6 print:pt-0 space-y-6"
       >
         {/* Kop Khusus Print */}
         <div className="hidden print:flex items-start justify-between pb-4 border-b-2 border-slate-800">
@@ -164,7 +178,11 @@ export function PublicCatalogView({
           </div>
           <div className="text-right">
             <h1 className="text-lg font-extrabold text-brand-active uppercase">
-              {activeCategory ? `PRICELIST ${activeCategory.name}` : "DAFTAR HARGA & PAKET"}
+              {packagesOnly
+                ? "PAKET & BUNDLING"
+                : activeCategory
+                ? `PRICELIST ${activeCategory.name}`
+                : "DAFTAR HARGA & PAKET"}
             </h1>
             <p className="text-xs text-slate-500 mt-1">
               Harga dapat berubah sewaktu-waktu tanpa pemberitahuan.
@@ -173,19 +191,28 @@ export function PublicCatalogView({
         </div>
 
         {/* Hero Banner */}
-        <div className="rounded-3xl bg-gradient-to-r from-[#c94c52] to-[#963036] text-white p-6 sm:p-8 shadow-sidebar no-print">
+        <div className="rounded-3xl bg-gradient-to-r from-[#c94c52] to-[#963036] text-white p-5 sm:p-8 shadow-sidebar overflow-hidden no-print">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-1.5">
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-                {activeCategory
+            <div className="space-y-2 min-w-0 flex-1">
+              <h1 className="text-xl sm:text-3xl font-extrabold tracking-tight break-words">
+                {packagesOnly
+                  ? `Paket Bundling ${store.store_name}`
+                  : activeCategory
                   ? `Katalog ${activeCategory.name}`
                   : `Katalog & Pricelist ${store.store_name}`}
               </h1>
-              <p className="text-xs sm:text-sm text-white/85 max-w-2xl leading-relaxed">
-                {STORE_SERVICES_TAGLINE}
-              </p>
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {STORE_SERVICES_TAGLINE.split(",").map((srv) => (
+                  <span
+                    key={srv}
+                    className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] sm:text-[11px] font-semibold text-white/95 whitespace-nowrap"
+                  >
+                    {srv.trim()}
+                  </span>
+                ))}
+              </div>
               {store.address && (
-                <p className="text-xs text-white/75 pt-1">{store.address}</p>
+                <p className="text-xs text-white/80 pt-0.5 break-words">{store.address}</p>
               )}
             </div>
             <div className="flex gap-3 text-center shrink-0">
@@ -195,10 +222,12 @@ export function PublicCatalogView({
                   <p className="text-[11px] text-white/80">Paket</p>
                 </div>
               )}
-              <div className="px-4 py-3 rounded-2xl bg-white/15 backdrop-blur-xs">
-                <p className="text-xl font-extrabold">{filteredProducts.length}</p>
-                <p className="text-[11px] text-white/80">Produk</p>
-              </div>
+              {!packagesOnly && (
+                <div className="px-4 py-3 rounded-2xl bg-white/15 backdrop-blur-xs">
+                  <p className="text-xl font-extrabold">{filteredProducts.length}</p>
+                  <p className="text-[11px] text-white/80">Produk</p>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -209,19 +238,31 @@ export function PublicCatalogView({
             <Link
               href="/katalog"
               className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition ${
-                !activeCategory
+                !activeCategory && !packagesOnly
                   ? "bg-brand text-white shadow-sm"
                   : "bg-slate-100 text-slate-600 hover:bg-slate-200"
               }`}
             >
               Semua Pricelist
             </Link>
+            {(packages.length > 0 || packagesOnly) && (
+              <Link
+                href="/katalog/paket-bundling"
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition ${
+                  packagesOnly
+                    ? "bg-brand text-white shadow-sm"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                }`}
+              >
+                Paket Bundling
+              </Link>
+            )}
             {categories.map((cat) => (
               <Link
                 key={cat.id}
                 href={`/katalog/${cat.slug}`}
                 className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition ${
-                  activeCategory?.id === cat.id
+                  !packagesOnly && activeCategory?.id === cat.id
                     ? "bg-brand text-white shadow-sm"
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                 }`}
@@ -238,54 +279,73 @@ export function PublicCatalogView({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari produk atau paket..."
+                placeholder={packagesOnly ? "Cari paket bundling..." : "Cari produk atau paket..."}
                 className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand/25"
               />
             </div>
 
-            <div className="inline-flex rounded-xl bg-slate-100 p-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => setViewMode("grid")}
-                title="Tampilan Grid Foto"
-                className={`w-8 h-8 rounded-lg flex items-center justify-center transition ${
-                  viewMode === "grid" ? "bg-white text-brand shadow-sm" : "text-slate-500"
-                }`}
-              >
-                <LayoutGrid className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("table")}
-                title="Tampilan Tabel Pricelist"
-                className={`w-8 h-8 rounded-lg flex items-center justify-center transition ${
-                  viewMode === "table" ? "bg-white text-brand shadow-sm" : "text-slate-500"
-                }`}
-              >
-                <List className="w-4 h-4" />
-              </button>
-            </div>
+            {!packagesOnly && (
+              <div className="inline-flex rounded-xl bg-slate-100 p-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("grid")}
+                  title="Tampilan Grid Foto"
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center transition ${
+                    viewMode === "grid" ? "bg-white text-brand shadow-sm" : "text-slate-500"
+                  }`}
+                >
+                  <LayoutGrid className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("table")}
+                  title="Tampilan Tabel Pricelist"
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center transition ${
+                    viewMode === "table" ? "bg-white text-brand shadow-sm" : "text-slate-500"
+                  }`}
+                >
+                  <List className="w-4 h-4" />
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
         {/* Section Paket / Bundling */}
-        {filteredPackages.length > 0 && (
+        {(filteredPackages.length > 0 || packagesOnly) && (
           <section className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3">
               <h2 className="text-base sm:text-lg font-extrabold text-slate-800">
-                Paket & Bundling Spesial
+                {packagesOnly
+                  ? `Semua Paket & Bundling (${filteredPackages.length})`
+                  : "Paket & Bundling Spesial"}
               </h2>
+              {hasMorePackages && (
+                <Link
+                  href="/katalog/paket-bundling"
+                  className="text-xs sm:text-sm font-bold text-brand hover:text-brand-active hover:underline transition shrink-0 no-print"
+                >
+                  Lihat semua ({filteredPackages.length}) →
+                </Link>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {filteredPackages.map((pkg) => (
-                <PublicPackageCard key={pkg.id} pkg={pkg} store={store} />
-              ))}
-            </div>
+            {visiblePackages.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                {visiblePackages.map((pkg) => (
+                  <PublicPackageCard key={pkg.id} pkg={pkg} store={store} />
+                ))}
+              </div>
+            ) : (
+              <div className="bg-white rounded-2xl shadow-card p-10 text-center text-sm text-slate-400">
+                Belum ada paket bundling yang cocok dengan pencarian ini.
+              </div>
+            )}
           </section>
         )}
 
         {/* Section Produk & Daftar Harga */}
+        {!packagesOnly && (
         <section className="space-y-4">
           <h2 className="text-base sm:text-lg font-extrabold text-slate-800">
             {activeCategory ? `Daftar Produk ${activeCategory.name}` : "Daftar Harga Produk"}
@@ -333,7 +393,7 @@ export function PublicCatalogView({
                         {p.name}
                       </h3>
                       {p.catalog_description && (
-                        <p className="text-[11px] text-slate-500 line-clamp-2">
+                        <p className="text-[11px] text-slate-500 whitespace-pre-line leading-relaxed">
                           {p.catalog_description}
                         </p>
                       )}
@@ -390,7 +450,7 @@ export function PublicCatalogView({
                         <td className="py-3 px-3">
                           <p className="font-bold text-slate-800">{p.name}</p>
                           {p.catalog_description && (
-                            <p className="text-[11px] text-slate-500">
+                            <p className="text-[11px] text-slate-500 whitespace-pre-line leading-relaxed">
                               {p.catalog_description}
                             </p>
                           )}
@@ -432,6 +492,7 @@ export function PublicCatalogView({
             </div>
           )}
         </section>
+        )}
 
         {/* Tabel Ringkasan Paket untuk Print A4 */}
         {filteredPackages.length > 0 && (
@@ -470,7 +531,9 @@ export function PublicCatalogView({
 
         <footer className="text-center text-xs text-slate-400 pt-6 pb-8 border-t border-slate-200">
           <p className="font-semibold text-slate-500">{store.store_name}</p>
-          <p className="mt-0.5">{STORE_SERVICES_TAGLINE}</p>
+          <p className="mt-0.5 break-words">
+            {STORE_SERVICES_TAGLINE.replace(/,/g, ", ")}
+          </p>
         </footer>
       </main>
     </div>

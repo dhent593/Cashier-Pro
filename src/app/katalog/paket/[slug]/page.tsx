@@ -59,7 +59,7 @@ export default async function PublicPackageDetailPage({
 
   return (
     <div className="min-h-screen w-full bg-surface text-slate-800">
-      <header className="bg-white border-b border-slate-200/80 sticky top-0 z-30 no-print">
+      <header className="bg-white/95 backdrop-blur-md border-b border-slate-200/80 fixed top-0 left-0 right-0 z-40 shadow-xs no-print">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3">
           <Link href="/katalog" className="flex items-center gap-2.5 min-w-0">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -78,7 +78,7 @@ export default async function PublicPackageDetailPage({
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <main className="max-w-4xl mx-auto px-4 sm:px-6 pt-[76px] sm:pt-24 pb-8">
         <div className="bg-white rounded-3xl shadow-card border border-slate-100 overflow-hidden">
           {/* Hero / Photo */}
           <div className="relative h-56 sm:h-72 bg-gradient-to-br from-[#c94c52] to-[#963036] flex items-center justify-center overflow-hidden">
@@ -122,7 +122,7 @@ export default async function PublicPackageDetailPage({
                   {pkg.name}
                 </h1>
                 {pkg.description && (
-                  <p className="text-sm text-slate-500 max-w-xl leading-relaxed">
+                  <p className="text-sm text-slate-500 max-w-xl leading-relaxed whitespace-pre-line">
                     {pkg.description}
                   </p>
                 )}
@@ -200,7 +200,9 @@ export default async function PublicPackageDetailPage({
 
         <footer className="text-center text-xs text-slate-400 pt-8 pb-4">
           <p className="font-semibold text-slate-500">{store.store_name}</p>
-          <p className="mt-0.5">{STORE_SERVICES_TAGLINE}</p>
+          <p className="mt-0.5 break-words">
+            {STORE_SERVICES_TAGLINE.replace(/,/g, ", ")}
+          </p>
         </footer>
       </main>
     </div>

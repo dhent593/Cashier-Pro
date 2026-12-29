@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ImagePlus, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
@@ -28,6 +28,7 @@ interface DraftPkgItem {
   item_name: string;
   qty: string;
   unit: string;
+  unit_price: string;
   note: string;
 }
 
@@ -64,9 +65,11 @@ export function PackageModal({
   const [categoryId, setCategoryId] = useState("");
   const [badge, setBadge] = useState("");
   const [description, setDescription] = useState("");
+  const descRef = useRef<HTMLTextAreaElement>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [uploadingImg, setUploadingImg] = useState(false);
   const [comparePrice, setComparePrice] = useState("");
+  const [discountPct, setDiscountPct] = useState("");
   const [packagePrice, setPackagePrice] = useState("");
   const [hidePrice, setHidePrice] = useState(false);
   const [isActive, setIsActive] = useState(true);
@@ -93,20 +96,50 @@ export function PackageModal({
           ? formatThousandInput(String(Math.round(editing.package_price)))
           : ""
       );
+      if (
+        editing.compare_price > 0 &&
+        editing.package_price > 0 &&
+        editing.package_price < editing.compare_price
+      ) {
+        const pct =
+          ((editing.compare_price - editing.package_price) / editing.compare_price) * 100;
+        const rounded = Math.round(pct * 100) / 100;
+        setDiscountPct(String(rounded));
+      } else {
+        setDiscountPct("");
+      }
       setHidePrice(Boolean(editing.hide_price));
       setIsActive(Boolean(editing.is_active));
       const existing = editing.catalog_package_items ?? [];
       setItems(
         existing.length
-          ? existing.map((it) => ({
-              id: it.id,
-              product_id: it.product_id,
-              item_name: it.item_name,
-              qty: formatDays(it.qty).replace(",", "."),
-              unit: it.unit || "pcs",
-              note: it.note ?? "",
-            }))
-          : [{ id: `row-${Date.now()}`, product_id: null, item_name: "", qty: "1", unit: "unit", note: "" }]
+          ? existing.map((it) => {
+              const prod = it.product_id
+                ? products.find((p) => p.id === it.product_id)
+                : null;
+              return {
+                id: it.id,
+                product_id: it.product_id,
+                item_name: it.item_name,
+                qty: formatDays(it.qty).replace(",", "."),
+                unit: it.unit || "pcs",
+                unit_price: prod
+                  ? formatThousandInput(String(Math.round(prod.selling_price)))
+                  : "",
+                note: it.note ?? "",
+              };
+            })
+          : [
+              {
+                id: `row-${Date.now()}`,
+                product_id: null,
+                item_name: "",
+                qty: "1",
+                unit: "unit",
+                unit_price: "",
+                note: "",
+              },
+            ]
       );
     } else {
       setName("");
@@ -117,6 +150,7 @@ export function PackageModal({
       setDescription("");
       setImageUrl(null);
       setComparePrice("");
+      setDiscountPct("");
       setPackagePrice("");
       setHidePrice(false);
       setIsActive(true);
@@ -127,11 +161,20 @@ export function PackageModal({
           item_name: "",
           qty: "1",
           unit: "unit",
+          unit_price: "",
           note: "",
         },
       ]);
     }
-  }, [open, editing, categories]);
+  }, [open, editing, categories, products]);
+
+  // Auto-expand tinggi textarea deskripsi mengikuti jumlah baris & panjang teks
+  useEffect(() => {
+    const el = descRef.current;
+    if (!el || !open) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(84, el.scrollHeight)}px`;
+  }, [description, open]);
 
   const productMap = useMemo(() => {
     const m = new Map<string, Product>();
@@ -145,23 +188,89 @@ export function PackageModal({
     let estCost = 0;
     for (const it of items) {
       const q = parseDecimalInput(it.qty);
+      const uPrice = parseThousandInput(it.unit_price);
       if (it.product_id) {
         const prod = productMap.get(it.product_id);
         if (prod) {
-          normalRetail += (Number(prod.selling_price) || 0) * q;
+          normalRetail += (uPrice > 0 ? uPrice : Number(prod.selling_price) || 0) * q;
           estCost += (Number(prod.cost_price) || 0) * q;
+          continue;
         }
       }
+      normalRetail += uPrice * q;
     }
+    const compareVal = parseThousandInput(comparePrice);
     const pkgPrice = parseThousandInput(packagePrice);
     const estProfit = pkgPrice - estCost;
+    const savings = Math.max(0, compareVal - pkgPrice);
     return {
       normalRetail: Math.round(normalRetail),
       estCost: Math.round(estCost),
+      compareVal,
       pkgPrice,
       estProfit: Math.round(estProfit),
+      savings: Math.round(savings),
     };
-  }, [items, productMap, packagePrice]);
+  }, [items, productMap, comparePrice, packagePrice]);
+
+  // Sinkronkan Harga Coret & Harga Jual otomatis saat list barang paket berubah
+  const syncTotalsFromItems = (nextItems: DraftPkgItem[], curDisc = discountPct) => {
+    let total = 0;
+    for (const it of nextItems) {
+      const q = parseDecimalInput(it.qty);
+      const uPrice = parseThousandInput(it.unit_price);
+      if (it.product_id) {
+        const prod = productMap.get(it.product_id);
+        if (prod) {
+          total += (uPrice > 0 ? uPrice : Number(prod.selling_price) || 0) * q;
+          continue;
+        }
+      }
+      total += uPrice * q;
+    }
+    const roundedTotal = Math.round(total);
+    setComparePrice(
+      roundedTotal > 0 ? formatThousandInput(String(roundedTotal)) : ""
+    );
+    const disc = Math.min(100, Math.max(0, parseDecimalInput(curDisc)));
+    const finalPrice = Math.round(roundedTotal * (1 - disc / 100));
+    setPackagePrice(finalPrice > 0 ? formatThousandInput(String(finalPrice)) : "");
+  };
+
+  const handleComparePriceChange = (rawVal: string) => {
+    const formatted = formatThousandInput(rawVal);
+    setComparePrice(formatted);
+    const base = parseThousandInput(formatted);
+    const disc = Math.min(100, Math.max(0, parseDecimalInput(discountPct)));
+    const finalPrice = Math.round(base * (1 - disc / 100));
+    setPackagePrice(finalPrice > 0 ? formatThousandInput(String(finalPrice)) : "");
+  };
+
+  const handleDiscountChange = (rawVal: string) => {
+    const clean = sanitizeDecimalInput(rawVal);
+    const clampedNum = Math.min(100, parseDecimalInput(clean));
+    const display =
+      clean === "" ? "" : clampedNum === 100 && parseDecimalInput(clean) > 100 ? "100" : clean;
+    setDiscountPct(display);
+    const base = parseThousandInput(comparePrice);
+    if (base > 0) {
+      const finalPrice = Math.round(base * (1 - clampedNum / 100));
+      setPackagePrice(finalPrice > 0 ? formatThousandInput(String(finalPrice)) : "0");
+    }
+  };
+
+  const handlePackagePriceChange = (rawVal: string) => {
+    const formatted = formatThousandInput(rawVal);
+    setPackagePrice(formatted);
+    const base = parseThousandInput(comparePrice);
+    const sell = parseThousandInput(formatted);
+    if (base > 0 && sell <= base) {
+      const pct = Math.round(((base - sell) / base) * 10000) / 100;
+      setDiscountPct(pct > 0 ? String(pct) : "");
+    } else {
+      setDiscountPct("");
+    }
+  };
 
   const addItem = () => {
     setItems((prev) => [
@@ -172,39 +281,53 @@ export function PackageModal({
         item_name: "",
         qty: "1",
         unit: "pcs",
+        unit_price: "",
         note: "",
       },
     ]);
   };
 
   const removeItem = (rowId: string) => {
-    setItems((prev) => (prev.length > 1 ? prev.filter((r) => r.id !== rowId) : prev));
+    setItems((prev) => {
+      if (prev.length <= 1) return prev;
+      const next = prev.filter((r) => r.id !== rowId);
+      syncTotalsFromItems(next);
+      return next;
+    });
   };
 
   const pickProduct = (rowId: string, pid: string) => {
     const prod = products.find((p) => p.id === pid);
-    setItems((prev) =>
-      prev.map((r) => {
+    setItems((prev) => {
+      const next = prev.map((r) => {
         if (r.id !== rowId) return r;
-        if (!prod) return { ...r, product_id: null };
+        if (!prod) return { ...r, product_id: null, unit_price: "" };
         return {
           ...r,
           product_id: prod.id,
           item_name: prod.name,
           unit: prod.unit || "pcs",
+          unit_price: formatThousandInput(String(Math.round(prod.selling_price))),
         };
-      })
-    );
+      });
+      syncTotalsFromItems(next);
+      return next;
+    });
   };
 
   const updateItem = (rowId: string, field: keyof DraftPkgItem, val: string) => {
-    setItems((prev) =>
-      prev.map((r) => {
+    setItems((prev) => {
+      const next = prev.map((r) => {
         if (r.id !== rowId) return r;
         if (field === "qty") return { ...r, qty: sanitizeDecimalInput(val) };
+        if (field === "unit_price") return { ...r, unit_price: formatThousandInput(val) };
         return { ...r, [field]: val };
-      })
-    );
+      });
+      if (field === "qty" || field === "unit_price") {
+        syncTotalsFromItems(next);
+      }
+      return next;
+    });
   };
 
   const handleUploadImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -498,15 +621,21 @@ export function PackageModal({
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">
-            Deskripsi Singkat / Garansi
-          </label>
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <label className="block text-xs font-semibold text-slate-600">
+              Deskripsi Singkat / Garansi
+            </label>
+            <span className="text-[10.5px] text-slate-400">
+              Tekan Enter untuk baris baru / list
+            </span>
+          </div>
           <textarea
-            rows={2}
-            placeholder="Contoh: Cocok untuk rumah & toko kecil. Sudah termasuk instalasi, setting HP & garansi resmi 1 tahun."
+            ref={descRef}
+            rows={3}
+            placeholder={"Contoh:\n- Garansi resmi produk 1 tahun\n- Garansi jasa instalasi & setting 3 bulan\n- Tidak mencakup petir, korsleting, atau air"}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm"
+            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs sm:text-sm leading-relaxed min-h-[84px] max-h-[260px] overflow-y-auto resize-none"
           />
         </div>
 
@@ -526,114 +655,159 @@ export function PackageModal({
           </div>
 
           <div className="space-y-2 max-h-[30vh] overflow-y-auto pr-1">
-            {items.map((it, idx) => (
-              <div
-                key={it.id}
-                className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-slate-500">
-                    Item #{idx + 1}
-                  </span>
-                  {items.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => removeItem(it.id)}
-                      className="w-6 h-6 rounded-md hover:bg-red-50 text-slate-400 hover:text-red-500 inline-flex items-center justify-center"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
+            {items.map((it, idx) => {
+              const rowSubtotal = Math.round(
+                parseDecimalInput(it.qty) * parseThousandInput(it.unit_price)
+              );
+              return (
+                <div
+                  key={it.id}
+                  className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-slate-500">
+                      Item #{idx + 1}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-bold text-brand-active tabular-nums">
+                        {fmtMoney(rowSubtotal, currency)}
+                      </span>
+                      {items.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeItem(it.id)}
+                          className="w-6 h-6 rounded-md hover:bg-red-50 text-slate-400 hover:text-red-500 inline-flex items-center justify-center"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                  <div className="sm:col-span-4">
-                    <select
-                      value={it.product_id ?? ""}
-                      onChange={(e) => pickProduct(it.id, e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
-                    >
-                      <option value="">-- Item Jasa / Manual --</option>
-                      {products.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.sku} — {p.name}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                    <div className="sm:col-span-4">
+                      <select
+                        value={it.product_id ?? ""}
+                        onChange={(e) => pickProduct(it.id, e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
+                      >
+                        <option value="">-- Item Jasa / Manual --</option>
+                        {products.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.sku} — {p.name} ({fmtMoney(p.selling_price, currency)})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="sm:col-span-3">
+                      <input
+                        type="text"
+                        required
+                        placeholder="Nama barang / jasa..."
+                        value={it.item_name}
+                        onChange={(e) => updateItem(it.id, "item_name", e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-1">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        required
+                        placeholder="Qty"
+                        value={it.qty}
+                        onChange={(e) => updateItem(it.id, "qty", e.target.value)}
+                        className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs bg-white font-bold text-center"
+                      />
+                    </div>
+                    <div className="sm:col-span-1">
+                      <input
+                        type="text"
+                        placeholder="unit"
+                        value={it.unit}
+                        onChange={(e) => updateItem(it.id, "unit", e.target.value)}
+                        className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-3">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="Harga satuan"
+                        value={it.unit_price}
+                        onChange={(e) => updateItem(it.id, "unit_price", e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white font-semibold"
+                      />
+                    </div>
                   </div>
-                  <div className="sm:col-span-4">
-                    <input
-                      type="text"
-                      required
-                      placeholder="Nama barang / jasa..."
-                      value={it.item_name}
-                      onChange={(e) => updateItem(it.id, "item_name", e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      required
-                      placeholder="Qty"
-                      value={it.qty}
-                      onChange={(e) => updateItem(it.id, "qty", e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white font-bold"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <input
-                      type="text"
-                      placeholder="unit"
-                      value={it.unit}
-                      onChange={(e) => updateItem(it.id, "unit", e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
-                    />
-                  </div>
-                </div>
 
-                <input
-                  type="text"
-                  placeholder="Catatan spesifikasi singkat (opsional, mis. Audio / Garansi 1 Thn)"
-                  value={it.note}
-                  onChange={(e) => updateItem(it.id, "note", e.target.value)}
-                  className="w-full px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] bg-white"
-                />
-              </div>
-            ))}
+                  <input
+                    type="text"
+                    placeholder="Catatan spesifikasi singkat (opsional, mis. Audio / Garansi 1 Thn)"
+                    value={it.note}
+                    onChange={(e) => updateItem(it.id, "note", e.target.value)}
+                    className="w-full px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] bg-white"
+                  />
+                </div>
+              );
+            })}
           </div>
         </div>
 
-        {/* Harga Paket + Kalkulasi Internal Khusus Admin */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-          <div>
+        {/* Harga Coret | Diskon (%) | Harga Jual Paket */}
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-1">
+          <div className="sm:col-span-5">
             <div className="flex items-center justify-between mb-1">
               <label className="text-xs font-semibold text-slate-600">
                 Harga Coret / Normal ({currency})
               </label>
-              {calc.normalRetail > 0 && (
+              {calc.normalRetail > 0 && calc.normalRetail !== calc.compareVal && (
                 <button
                   type="button"
                   onClick={() =>
-                    setComparePrice(formatThousandInput(String(calc.normalRetail)))
+                    handleComparePriceChange(formatThousandInput(String(calc.normalRetail)))
                   }
                   className="text-[10.5px] font-bold text-brand hover:underline"
                 >
-                  Pakai {fmtMoney(calc.normalRetail, currency)}
+                  Hitung ulang
                 </button>
               )}
             </div>
             <input
               type="text"
               inputMode="numeric"
-              placeholder="Opsional, mis. 3.500.000"
+              placeholder="Otomatis dari list item"
               value={comparePrice}
-              onChange={(e) => setComparePrice(formatThousandInput(e.target.value))}
-              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
+              onChange={(e) => handleComparePriceChange(e.target.value)}
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700"
             />
           </div>
-          <div>
+
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Diskon (%)
+            </label>
+            <div className="relative">
+              <input
+                type="text"
+                inputMode="decimal"
+                placeholder="0"
+                value={discountPct}
+                onChange={(e) => handleDiscountChange(e.target.value)}
+                className="w-full pl-3 pr-7 py-2 rounded-xl border border-slate-200 text-sm font-bold text-emerald-700"
+              />
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">
+                %
+              </span>
+            </div>
+            {calc.savings > 0 && (
+              <span className="text-[10px] font-semibold text-emerald-700 block mt-0.5 truncate">
+                −{fmtMoney(calc.savings, currency)}
+              </span>
+            )}
+          </div>
+
+          <div className="sm:col-span-5">
             <label className="block text-xs font-semibold text-slate-600 mb-1">
               Harga Jual Paket ({currency}) *
             </label>
@@ -641,9 +815,9 @@ export function PackageModal({
               type="text"
               inputMode="numeric"
               required={!hidePrice}
-              placeholder="Mis. 2.950.000"
+              placeholder="Otomatis dari harga coret − diskon"
               value={packagePrice}
-              onChange={(e) => setPackagePrice(formatThousandInput(e.target.value))}
+              onChange={(e) => handlePackagePriceChange(e.target.value)}
               className="w-full px-3.5 py-2 rounded-xl border-2 border-brand/40 text-sm font-extrabold text-brand-active"
             />
           </div>

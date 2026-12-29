@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Copy,
   ExternalLink,
@@ -72,7 +72,15 @@ export function CatalogManager({
   // Edit product catalog description modal
   const [descTarget, setDescTarget] = useState<Product | null>(null);
   const [descText, setDescText] = useState("");
+  const descInputRef = useRef<HTMLTextAreaElement>(null);
   const [savingDesc, setSavingDesc] = useState(false);
+
+  useEffect(() => {
+    const el = descInputRef.current;
+    if (!el || !descTarget) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(100, el.scrollHeight)}px`;
+  }, [descText, descTarget]);
 
   useEffect(() => {
     setOrigin(window.location.origin);
@@ -361,6 +369,46 @@ export function CatalogManager({
               </h4>
               {categories.length ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {/* Kartu Link Khusus Semua Paket Bundling */}
+                  <div className="p-4 rounded-2xl bg-brand-light/45 border border-brand/20 flex flex-col justify-between gap-3">
+                    <div>
+                      <p className="font-bold text-brand-active text-sm inline-flex items-center gap-1.5">
+                        <Package className="w-4 h-4" /> Paket Bundling
+                      </p>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        {stats.activePackages} paket aktif (halaman khusus paket)
+                      </p>
+                      <p className="text-[11px] font-mono text-brand mt-2 break-all">
+                        {fullUrl("/katalog/paket-bundling")}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleCopy("/katalog/paket-bundling", "Paket Bundling")}
+                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold shadow-xs inline-flex items-center gap-1"
+                      >
+                        <Copy className="w-3 h-3" /> Salin
+                      </button>
+                      <a
+                        href={makeWaShare("/katalog/paket-bundling", "Daftar Paket Bundling")}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1"
+                      >
+                        <MessageCircle className="w-3 h-3" /> WA
+                      </a>
+                      <a
+                        href="/katalog/paket-bundling"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 rounded-lg bg-brand text-white hover:bg-brand-dark text-xs font-semibold inline-flex items-center gap-1 transition"
+                      >
+                        <ExternalLink className="w-3 h-3" /> Buka
+                      </a>
+                    </div>
+                  </div>
+
                   {categories.map((cat) => {
                     const slug = cat.slug || makeSlug(cat.name);
                     const path = `/katalog/${slug}`;
@@ -710,14 +758,20 @@ export function CatalogManager({
         maxWidthClass="max-w-md"
       >
         <form onSubmit={handleSaveDesc} className="space-y-4">
-          <textarea
-            rows={4}
-            autoFocus
-            value={descText}
-            onChange={(e) => setDescText(e.target.value)}
-            placeholder="Tulis spesifikasi singkat, garansi, atau keunggulan produk yang akan dilihat pelanggan..."
-            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
-          />
+          <div className="space-y-1">
+            <span className="text-[11px] text-slate-400 block">
+              Tekan Enter untuk membuat baris baru / list di halaman katalog.
+            </span>
+            <textarea
+              ref={descInputRef}
+              rows={4}
+              autoFocus
+              value={descText}
+              onChange={(e) => setDescText(e.target.value)}
+              placeholder={"Tulis spesifikasi singkat, garansi, atau keunggulan produk...\nContoh:\n- Resolusi 2MP\n- Audio / Mic\n- Garansi 1 Tahun"}
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm leading-relaxed min-h-[100px] max-h-[300px] overflow-y-auto resize-none"
+            />
+          </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"

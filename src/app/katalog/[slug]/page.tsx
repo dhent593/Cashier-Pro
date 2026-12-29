@@ -5,6 +5,8 @@ import { PublicCatalogView } from "@/components/catalog/public-catalog-view";
 
 export const dynamic = "force-dynamic";
 
+const PACKAGES_SLUG = "paket-bundling";
+
 export async function generateMetadata({
   params,
 }: {
@@ -12,6 +14,21 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const { store, categories } = await getPublicCatalogData();
+
+  if (slug === PACKAGES_SLUG) {
+    const title = `Paket Bundling — ${store.store_name}`;
+    const description = `Daftar lengkap paket & bundling spesial terbaru dari ${store.store_name}.`;
+    return {
+      title,
+      description,
+      openGraph: {
+        title,
+        description,
+        images: ["/logo-in-tech.png"],
+      },
+    };
+  }
+
   const cat = categories.find((c) => c.slug === slug);
   if (!cat) return { title: "Katalog Tidak Ditemukan" };
   const title = `Katalog ${cat.name} — ${store.store_name}`;
@@ -34,8 +51,20 @@ export default async function PublicCategoryCatalogPage({
 }) {
   const { slug } = await params;
   const { store, categories, products, packages } = await getPublicCatalogData();
-  const activeCategory = categories.find((c) => c.slug === slug);
 
+  if (slug === PACKAGES_SLUG) {
+    return (
+      <PublicCatalogView
+        store={store}
+        categories={categories}
+        products={products}
+        packages={packages}
+        packagesOnly
+      />
+    );
+  }
+
+  const activeCategory = categories.find((c) => c.slug === slug);
   if (!activeCategory) notFound();
 
   return (

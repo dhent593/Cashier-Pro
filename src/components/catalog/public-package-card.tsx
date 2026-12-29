@@ -71,7 +71,7 @@ export function PublicPackageCard({ pkg, store }: PublicPackageCardProps) {
               {pkg.name}
             </h3>
             {pkg.description && (
-              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+              <p className="text-xs text-slate-500 mt-1 leading-relaxed whitespace-pre-line">
                 {pkg.description}
               </p>
             )}

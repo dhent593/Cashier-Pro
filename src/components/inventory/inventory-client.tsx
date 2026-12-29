@@ -7,6 +7,7 @@ import {
   Box,
   Coins,
   History,
+  ImagePlus,
   Layers,
   PackagePlus,
   Pencil,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
+import { formatBytes, optimizeAndCropImage } from "@/lib/image-optimize";
 import {
   fmtMoney,
   formatDateTime,
@@ -77,7 +79,9 @@ export function InventoryClient({
     cost_price: "0",
     selling_price: "0",
     min_stock: "5",
+    image_url: null as string | null,
   });
+  const [uploadingEditImg, setUploadingEditImg] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
   // Stock Adjust Modal
@@ -158,7 +162,50 @@ export function InventoryClient({
       cost_price: formatThousandInput(String(Math.round(p.cost_price))),
       selling_price: formatThousandInput(String(Math.round(p.selling_price))),
       min_stock: formatThousandInput(String(Math.max(0, Math.round(p.min_stock)))),
+      image_url: p.image_url ?? null,
     });
+  };
+
+  const handleEditImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setUploadingEditImg(true);
+    try {
+      const opt = await optimizeAndCropImage(file, {
+        targetWidth: 800,
+        targetHeight: 800,
+        quality: 0.8,
+      });
+
+      const supabase = createClient();
+      const ext = opt.file.type === "image/webp" ? "webp" : "jpg";
+      const filePath = `products/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+      const { error } = await supabase.storage
+        .from("product-images")
+        .upload(filePath, opt.file, {
+          upsert: false,
+          contentType: opt.file.type,
+          cacheControl: "31536000",
+        });
+
+      if (error) {
+        toast.error("Upload gagal: " + error.message);
+      } else {
+        const { data } = supabase.storage.from("product-images").getPublicUrl(filePath);
+        setEditForm((prev) => ({ ...prev, image_url: data.publicUrl }));
+        toast.success(
+          `Foto dioptimalkan (${formatBytes(opt.originalSize)} → ${formatBytes(
+            opt.optimizedSize
+          )}, ${opt.width}×${opt.height}px)!`
+        );
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal memproses foto produk.");
+    } finally {
+      setUploadingEditImg(false);
+    }
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
@@ -175,6 +222,7 @@ export function InventoryClient({
       cost_price: parseThousandInput(editForm.cost_price),
       selling_price: parseThousandInput(editForm.selling_price),
       min_stock: parseThousandInput(editForm.min_stock),
+      image_url: editForm.image_url,
     };
 
     const { error } = await supabase
@@ -646,6 +694,53 @@ export function InventoryClient({
               />
             </div>
           </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+              Foto Produk (Opsional — otomatis crop 1:1 & kompres WebP)
+            </label>
+            <div className="flex items-center gap-3">
+              {editForm.image_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={editForm.image_url}
+                  alt="Preview produk"
+                  className="w-14 h-14 rounded-xl object-cover border border-slate-200 shrink-0"
+                />
+              ) : (
+                <div className="w-14 h-14 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-300 shrink-0">
+                  <ImagePlus className="w-5 h-5" />
+                </div>
+              )}
+              <div className="flex-1 flex items-center gap-2">
+                <label className="flex-1 px-3.5 py-2.5 rounded-xl border border-dashed border-slate-300 hover:border-brand text-xs font-semibold text-slate-600 hover:text-brand cursor-pointer inline-flex items-center justify-center gap-1.5 transition">
+                  <ImagePlus className="w-4 h-4" />
+                  {uploadingEditImg
+                    ? "Mengoptimalkan & mengunggah..."
+                    : editForm.image_url
+                    ? "Ganti Foto Produk"
+                    : "Upload Foto Produk"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={uploadingEditImg}
+                    className="hidden"
+                    onChange={handleEditImageUpload}
+                  />
+                </label>
+                {editForm.image_url && (
+                  <button
+                    type="button"
+                    onClick={() => setEditForm((prev) => ({ ...prev, image_url: null }))}
+                    title="Hapus foto"
+                    className="w-10 h-10 rounded-xl hover:bg-red-50 text-slate-400 hover:text-red-500 flex items-center justify-center transition shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
@@ -656,7 +751,7 @@ export function InventoryClient({
             </button>
             <button
               type="submit"
-              disabled={savingEdit}
+              disabled={savingEdit || uploadingEditImg}
               className="px-5 py-2 rounded-xl text-sm font-semibold bg-brand hover:bg-brand-dark text-white disabled:opacity-60"
             >
               {savingEdit ? "Menyimpan..." : "Simpan Perubahan"}

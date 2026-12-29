@@ -1,9 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  Copy,
   ImageOff,
   LayoutGrid,
   List,
@@ -11,9 +10,8 @@ import {
   Printer,
   Search,
 } from "lucide-react";
-import { toast } from "sonner";
 import { fmtMoney, formatDays } from "@/lib/format";
-import { STORE_SERVICES_TAGLINE, STORE_WA_INTL } from "@/lib/branding";
+import { STORE_SERVICES_TAGLINE, STORE_WA_INTL, STORE_WA_NUMBER } from "@/lib/branding";
 import { normalizeWaPhone } from "@/lib/receipt";
 import { PublicPackageCard } from "@/components/catalog/public-package-card";
 import type {
@@ -43,6 +41,17 @@ export function PublicCatalogView({
   const currency = store.currency;
   const [search, setSearch] = useState("");
   const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
+  const [printDate, setPrintDate] = useState("");
+
+  useEffect(() => {
+    setPrintDate(
+      new Date().toLocaleDateString("id-ID", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      })
+    );
+  }, []);
 
   const filteredProducts = useMemo(() => {
     const kw = search.trim().toLowerCase();
@@ -59,9 +68,10 @@ export function PublicCatalogView({
   }, [products, activeCategory, search]);
 
   const filteredPackages = useMemo(() => {
+    // Paket bundling hanya ditampilkan di "Semua Pricelist" dan halaman "Paket Bundling"
+    if (activeCategory && !packagesOnly) return [];
     const kw = search.trim().toLowerCase();
     return packages.filter((pk) => {
-      if (activeCategory && pk.category_id !== activeCategory.id) return false;
       if (!kw) return true;
       const inItems = pk.items.some((it) => it.item_name.toLowerCase().includes(kw));
       return (
@@ -70,7 +80,7 @@ export function PublicCatalogView({
         inItems
       );
     });
-  }, [packages, activeCategory, search]);
+  }, [packages, activeCategory, packagesOnly, search]);
 
   const isSearching = search.trim().length > 0;
   const visiblePackages =
@@ -96,17 +106,8 @@ export function PublicCatalogView({
     return `https://wa.me/${waPhone}?text=${text}`;
   };
 
-  const handleCopyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      toast.success("Link pricelist disalin!");
-    } catch {
-      toast.error("Gagal menyalin link.");
-    }
-  };
-
   return (
-    <div className="min-h-screen w-full bg-surface text-slate-800">
+    <div className="min-h-screen w-full bg-surface text-slate-800 print:min-h-0 print:bg-white">
       {/* Header Publik Branded IN-TECH (fixed agar tidak ikut ter-scroll) */}
       <header className="bg-white/95 backdrop-blur-md border-b border-slate-200/80 fixed top-0 left-0 right-0 z-40 shadow-xs no-print">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -134,13 +135,6 @@ export function PublicCatalogView({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={handleCopyLink}
-              className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 transition"
-            >
-              <Copy className="w-3.5 h-3.5" /> Salin Link
-            </button>
-            <button
-              type="button"
               onClick={() => window.print()}
               className="px-3 py-2 rounded-xl bg-brand-light hover:bg-brand text-brand-active hover:text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
             >
@@ -161,30 +155,46 @@ export function PublicCatalogView({
       {/* Main Content (printable area A4) */}
       <main
         id="receipt-print-area"
-        className="invoice-paper-a4 max-w-7xl mx-auto px-4 sm:px-6 pt-[124px] sm:pt-[86px] pb-6 print:pt-0 space-y-6"
+        className="pricelist-paper-a4 max-w-7xl mx-auto px-4 sm:px-6 pt-[124px] sm:pt-[86px] pb-6 print:p-0 print:max-w-none space-y-6 print:space-y-4"
       >
         {/* Kop Khusus Print */}
-        <div className="hidden print:flex items-start justify-between pb-4 border-b-2 border-slate-800">
-          <div>
+        <div className="hidden print:flex items-end justify-between gap-6 pb-3.5 border-b-2 border-[#963036]">
+          <div className="min-w-0 flex-1">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/logo-in-tech.png"
               alt={store.store_name}
-              className="h-12 w-auto object-contain mb-1"
+              className="h-11 w-auto object-contain mb-1.5"
             />
-            <p className="text-[10px] font-bold text-slate-600">{STORE_SERVICES_TAGLINE}</p>
-            {store.address && <p className="text-xs text-slate-500">{store.address}</p>}
-            {store.phone && <p className="text-xs text-slate-500">WA/Telp: {store.phone}</p>}
+            <p className="text-[9px] font-bold tracking-wide text-slate-700 leading-snug">
+              {STORE_SERVICES_TAGLINE.replace(/,/g, ", ")}
+            </p>
+            <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[9.5px] text-slate-500 mt-1">
+              {store.address && <span>{store.address}</span>}
+              {store.phone && (
+                <span>
+                  {store.address ? "• " : ""}WA/Telp: {store.phone}
+                </span>
+              )}
+            </div>
           </div>
-          <div className="text-right">
-            <h1 className="text-lg font-extrabold text-brand-active uppercase">
+          <div className="text-right shrink-0 max-w-[44%]">
+            <p className="text-[9px] font-bold uppercase tracking-widest text-slate-400">
+              Dokumen Pricelist Resmi
+            </p>
+            <h1 className="text-[15px] font-extrabold text-[#963036] uppercase leading-tight mt-0.5">
               {packagesOnly
-                ? "PAKET & BUNDLING"
+                ? "Paket & Bundling"
                 : activeCategory
-                ? `PRICELIST ${activeCategory.name}`
-                : "DAFTAR HARGA & PAKET"}
+                ? `Pricelist ${activeCategory.name}`
+                : "Daftar Harga & Paket"}
             </h1>
-            <p className="text-xs text-slate-500 mt-1">
+            {printDate && (
+              <p className="text-[9.5px] font-semibold text-slate-600 mt-1">
+                Per tanggal: {printDate}
+              </p>
+            )}
+            <p className="text-[8.5px] text-slate-400 mt-0.5">
               Harga dapat berubah sewaktu-waktu tanpa pemberitahuan.
             </p>
           </div>
@@ -279,7 +289,13 @@ export function PublicCatalogView({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder={packagesOnly ? "Cari paket bundling..." : "Cari produk atau paket..."}
+                placeholder={
+                  packagesOnly
+                    ? "Cari paket bundling..."
+                    : activeCategory
+                    ? `Cari produk ${activeCategory.name}...`
+                    : "Cari produk atau paket..."
+                }
                 className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand/25"
               />
             </div>
@@ -311,9 +327,9 @@ export function PublicCatalogView({
           </div>
         </div>
 
-        {/* Section Paket / Bundling */}
+        {/* Section Paket / Bundling (layar) */}
         {(filteredPackages.length > 0 || packagesOnly) && (
-          <section className="space-y-4">
+          <section className="space-y-4 no-print">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-base sm:text-lg font-extrabold text-slate-800">
                 {packagesOnly
@@ -344,9 +360,9 @@ export function PublicCatalogView({
           </section>
         )}
 
-        {/* Section Produk & Daftar Harga */}
+        {/* Section Produk & Daftar Harga (layar) */}
         {!packagesOnly && (
-        <section className="space-y-4">
+        <section className="space-y-4 no-print">
           <h2 className="text-base sm:text-lg font-extrabold text-slate-800">
             {activeCategory ? `Daftar Produk ${activeCategory.name}` : "Daftar Harga Produk"}
           </h2>
@@ -494,42 +510,209 @@ export function PublicCatalogView({
         </section>
         )}
 
-        {/* Tabel Ringkasan Paket untuk Print A4 */}
+        {/* Tampilan Cetak A4 Khusus: Paket & Bundling */}
         {filteredPackages.length > 0 && (
-          <div className="hidden print:block pt-4">
-            <h3 className="text-sm font-extrabold text-slate-800 mb-2">
-              Rincian Paket & Bundling
-            </h3>
-            <table className="w-full text-left border-collapse border border-slate-300 text-xs">
+          <section className="hidden print:block print-section pt-1">
+            <div className="flex items-center justify-between mb-2">
+              <h2 className="text-[11px] font-extrabold uppercase tracking-wider text-[#963036] flex items-center gap-2">
+                <span className="inline-block w-1.5 h-3.5 bg-[#c94c52] rounded-xs" />
+                Paket & Bundling Spesial
+              </h2>
+              <span className="text-[9.5px] font-semibold text-slate-500">
+                {filteredPackages.length} Paket
+              </span>
+            </div>
+            <table className="w-full text-left border-collapse text-[10px]">
               <thead>
-                <tr className="bg-slate-100 font-bold">
-                  <th className="py-2 px-2.5 border border-slate-300">Paket</th>
-                  <th className="py-2 px-2.5 border border-slate-300">Rincian Isi</th>
-                  <th className="py-2 px-2.5 border border-slate-300 text-right">Harga</th>
+                <tr className="bg-[#fbecef] text-[#963036] font-bold uppercase text-[9px] tracking-wider">
+                  <th className="py-2 px-2 border border-slate-300 w-8 text-center">No</th>
+                  <th className="py-2 px-2.5 border border-slate-300 w-[33%]">
+                    Nama Paket & Keterangan
+                  </th>
+                  <th className="py-2 px-2.5 border border-slate-300">Rincian Isi Paket</th>
+                  <th className="py-2 px-2.5 border border-slate-300 w-[19%] text-right">
+                    Harga Paket
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {filteredPackages.map((pk) => (
-                  <tr key={pk.id} className="align-top">
-                    <td className="py-2 px-2.5 border border-slate-300 font-bold">
-                      {pk.name}
+                {filteredPackages.map((pk, idx) => {
+                  const hasDiscount =
+                    !pk.hide_price &&
+                    pk.compare_price > pk.package_price &&
+                    pk.package_price > 0;
+                  return (
+                    <tr
+                      key={pk.id}
+                      className={`align-top ${idx % 2 === 1 ? "bg-slate-50/70" : "bg-white"}`}
+                    >
+                      <td className="py-2 px-2 border border-slate-300 text-center text-slate-500 font-semibold">
+                        {idx + 1}
+                      </td>
+                      <td className="py-2 px-2.5 border border-slate-300">
+                        <p className="text-[8.5px] font-bold uppercase tracking-wide text-[#c94c52]">
+                          {pk.category_name}
+                          {pk.badge ? ` • ${pk.badge}` : ""}
+                        </p>
+                        <p className="font-extrabold text-slate-900 leading-snug mt-0.5">
+                          {pk.name}
+                        </p>
+                        {pk.description && (
+                          <p className="text-[9px] text-slate-600 whitespace-pre-line leading-relaxed mt-1">
+                            {pk.description}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-2 px-2.5 border border-slate-300">
+                        {pk.items.length > 0 ? (
+                          <ul className="space-y-0.5 text-[9.5px] text-slate-700 leading-snug">
+                            {pk.items.map((it) => (
+                              <li key={it.id} className="flex gap-1.5">
+                                <span className="text-[#c94c52] font-bold">•</span>
+                                <span>
+                                  <strong>
+                                    {formatDays(it.qty)} {it.unit}
+                                  </strong>{" "}
+                                  {it.item_name}
+                                  {it.note ? (
+                                    <span className="text-slate-500"> ({it.note})</span>
+                                  ) : null}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <span className="text-slate-400 italic">-</span>
+                        )}
+                      </td>
+                      <td className="py-2 px-2.5 border border-slate-300 text-right whitespace-nowrap">
+                        {pk.hide_price ? (
+                          <span className="font-bold text-slate-700">Hubungi Admin</span>
+                        ) : (
+                          <>
+                            {hasDiscount && (
+                              <p className="text-[8.5px] text-slate-400 line-through">
+                                {fmtMoney(pk.compare_price, currency)}
+                              </p>
+                            )}
+                            <p className="text-[11px] font-extrabold text-[#963036]">
+                              {fmtMoney(pk.package_price, currency)}
+                            </p>
+                            {hasDiscount && (
+                              <p className="text-[8.5px] font-semibold text-emerald-700 mt-0.5">
+                                Hemat {fmtMoney(pk.compare_price - pk.package_price, currency)}
+                              </p>
+                            )}
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </section>
+        )}
+
+        {/* Tampilan Cetak A4 Khusus: Daftar Harga Produk */}
+        {!packagesOnly && filteredProducts.length > 0 && (
+          <section className="hidden print:block print-section pt-2">
+            <div className="flex items-center justify-between mb-2">
+              <h2 className="text-[11px] font-extrabold uppercase tracking-wider text-[#963036] flex items-center gap-2">
+                <span className="inline-block w-1.5 h-3.5 bg-[#c94c52] rounded-xs" />
+                {activeCategory ? `Daftar Produk ${activeCategory.name}` : "Daftar Harga Produk"}
+              </h2>
+              <span className="text-[9.5px] font-semibold text-slate-500">
+                {filteredProducts.length} Produk
+              </span>
+            </div>
+            <table className="w-full text-left border-collapse text-[10px]">
+              <thead>
+                <tr className="bg-slate-100 text-slate-700 font-bold uppercase text-[9px] tracking-wider">
+                  <th className="py-2 px-2 border border-slate-300 w-8 text-center">No</th>
+                  <th className="py-2 px-2 border border-slate-300 w-[16%]">Kode</th>
+                  <th className="py-2 px-2.5 border border-slate-300">Nama Produk & Deskripsi</th>
+                  {!activeCategory && (
+                    <th className="py-2 px-2 border border-slate-300 w-[16%]">Kategori</th>
+                  )}
+                  <th className="py-2 px-2 border border-slate-300 w-[11%] text-center">
+                    Status
+                  </th>
+                  <th className="py-2 px-2.5 border border-slate-300 w-[19%] text-right">
+                    Harga
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredProducts.map((p, idx) => (
+                  <tr
+                    key={p.id}
+                    className={`align-top ${idx % 2 === 1 ? "bg-slate-50/70" : "bg-white"}`}
+                  >
+                    <td className="py-1.5 px-2 border border-slate-300 text-center text-slate-500 font-semibold">
+                      {idx + 1}
                     </td>
-                    <td className="py-2 px-2.5 border border-slate-300">
-                      {pk.items
-                        .map((it) => `${formatDays(it.qty)} ${it.unit} ${it.item_name}`)
-                        .join(", ")}
+                    <td className="py-1.5 px-2 border border-slate-300 font-mono text-[9px] text-slate-600">
+                      {p.sku}
                     </td>
-                    <td className="py-2 px-2.5 border border-slate-300 text-right font-bold">
-                      {pk.hide_price ? "Hubungi Admin" : fmtMoney(pk.package_price, currency)}
+                    <td className="py-1.5 px-2.5 border border-slate-300">
+                      <p className="font-bold text-slate-900 leading-snug">{p.name}</p>
+                      {p.catalog_description && (
+                        <p className="text-[8.8px] text-slate-500 whitespace-pre-line leading-relaxed mt-0.5">
+                          {p.catalog_description}
+                        </p>
+                      )}
+                    </td>
+                    {!activeCategory && (
+                      <td className="py-1.5 px-2 border border-slate-300 text-[9px] text-slate-600">
+                        {p.category_name}
+                      </td>
+                    )}
+                    <td className="py-1.5 px-2 border border-slate-300 text-center">
+                      <span
+                        className={`inline-block px-1.5 py-0.5 rounded-sm text-[8.5px] font-bold ${
+                          p.in_stock
+                            ? "bg-emerald-50 text-emerald-700"
+                            : "bg-slate-100 text-slate-500"
+                        }`}
+                      >
+                        {p.in_stock ? "Tersedia" : "Habis"}
+                      </span>
+                    </td>
+                    <td className="py-1.5 px-2.5 border border-slate-300 text-right whitespace-nowrap">
+                      {p.hide_price ? (
+                        <span className="font-semibold text-slate-600">Hubungi Admin</span>
+                      ) : (
+                        <>
+                          <span className="font-extrabold text-[#963036]">
+                            {fmtMoney(p.selling_price, currency)}
+                          </span>
+                          <span className="text-[8.5px] text-slate-500"> / {p.unit}</span>
+                        </>
+                      )}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
+          </section>
         )}
 
-        <footer className="text-center text-xs text-slate-400 pt-6 pb-8 border-t border-slate-200">
+        {/* Footer Khusus Print */}
+        <footer className="hidden print:flex items-center justify-between gap-4 pt-3 mt-4 border-t border-slate-300 text-[9px] text-slate-500">
+          <div>
+            <p className="font-bold text-slate-700">{store.store_name}</p>
+            <p className="mt-0.5">{STORE_SERVICES_TAGLINE.replace(/,/g, ", ")}</p>
+          </div>
+          <div className="text-right shrink-0">
+            <p className="font-semibold text-slate-700">
+              Pemesanan & Konsultasi: WA {store.phone || STORE_WA_NUMBER}
+            </p>
+            <p className="mt-0.5">Terima kasih atas kepercayaan Anda.</p>
+          </div>
+        </footer>
+
+        <footer className="text-center text-xs text-slate-400 pt-6 pb-8 border-t border-slate-200 no-print">
           <p className="font-semibold text-slate-500">{store.store_name}</p>
           <p className="mt-0.5 break-words">
             {STORE_SERVICES_TAGLINE.replace(/,/g, ", ")}

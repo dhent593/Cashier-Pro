@@ -32,7 +32,7 @@ export async function generateMetadata({
   const cat = categories.find((c) => c.slug === slug);
   if (!cat) return { title: "Katalog Tidak Ditemukan" };
   const title = `Katalog ${cat.name} — ${store.store_name}`;
-  const description = `Daftar harga & paket terbaru untuk kategori ${cat.name} di ${store.store_name}.`;
+  const description = `Daftar harga produk terbaru untuk kategori ${cat.name} di ${store.store_name}.`;
   return {
     title,
     description,

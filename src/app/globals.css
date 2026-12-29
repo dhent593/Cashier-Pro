@@ -169,6 +169,44 @@ body {
     border: none !important;
   }
 
+  /* Layout khusus cetak Pricelist & Katalog A4 (multi-halaman rapi) */
+  @page pricelist {
+    size: A4 portrait;
+    margin: 12mm 10mm;
+  }
+
+  #receipt-print-area.pricelist-paper-a4 {
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    font-size: 11px !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: #ffffff !important;
+    page: pricelist;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  #receipt-print-area.pricelist-paper-a4 table {
+    border-collapse: collapse !important;
+  }
+
+  #receipt-print-area.pricelist-paper-a4 thead {
+    display: table-header-group;
+  }
+
+  #receipt-print-area.pricelist-paper-a4 tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  #receipt-print-area.pricelist-paper-a4 .print-section {
+    break-inside: auto;
+  }
+
   /* Pastikan saat cetak dari dalam modal popup tidak terpotong */
   .print-modal-root {
     position: static !important;

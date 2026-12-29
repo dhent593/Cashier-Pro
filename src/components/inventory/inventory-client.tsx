@@ -17,7 +17,13 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
-import { fmtCompact, fmtMoney, formatDateTime, MOVEMENT_LABELS } from "@/lib/format";
+import {
+  fmtMoney,
+  formatDateTime,
+  formatThousandInput,
+  MOVEMENT_LABELS,
+  parseThousandInput,
+} from "@/lib/format";
 import { KpiCard } from "@/components/ui/kpi-card";
 import { Modal } from "@/components/ui/modal";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -149,9 +155,9 @@ export function InventoryClient({
       name: p.name,
       category_id: p.category_id ?? "",
       unit: p.unit,
-      cost_price: String(p.cost_price),
-      selling_price: String(p.selling_price),
-      min_stock: String(p.min_stock),
+      cost_price: formatThousandInput(String(Math.round(p.cost_price))),
+      selling_price: formatThousandInput(String(Math.round(p.selling_price))),
+      min_stock: formatThousandInput(String(Math.max(0, Math.round(p.min_stock)))),
     });
   };
 
@@ -166,9 +172,9 @@ export function InventoryClient({
       name: editForm.name.trim(),
       category_id: editForm.category_id || null,
       unit: editForm.unit.trim() || "pcs",
-      cost_price: Math.max(0, Number(editForm.cost_price) || 0),
-      selling_price: Math.max(0, Number(editForm.selling_price) || 0),
-      min_stock: Math.max(0, Math.floor(Number(editForm.min_stock) || 0)),
+      cost_price: parseThousandInput(editForm.cost_price),
+      selling_price: parseThousandInput(editForm.selling_price),
+      min_stock: parseThousandInput(editForm.min_stock),
     };
 
     const { error } = await supabase
@@ -307,7 +313,7 @@ export function InventoryClient({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 shrink-0">
         <KpiCard
           label="Nilai Inventori"
-          value={fmtCompact(invValue, currency)}
+          value={fmtMoney(invValue, currency)}
           title={fmtMoney(invValue, currency)}
           subLabel={`Modal stok (${activeBranchName})`}
           icon={Warehouse}
@@ -326,7 +332,7 @@ export function InventoryClient({
         />
         <KpiCard
           label="Nilai Jual"
-          value={fmtCompact(salableValue, currency)}
+          value={fmtMoney(salableValue, currency)}
           title={fmtMoney(salableValue, currency)}
           subLabel="Potensi omzet stok"
           icon={Coins}
@@ -594,32 +600,48 @@ export function InventoryClient({
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Min. Stok</label>
               <input
-                type="number"
-                min="0"
+                type="text"
+                inputMode="numeric"
+                placeholder="0"
                 value={editForm.min_stock}
-                onChange={(e) => setEditForm({ ...editForm, min_stock: e.target.value })}
+                onChange={(e) =>
+                  setEditForm({
+                    ...editForm,
+                    min_stock: formatThousandInput(e.target.value),
+                  })
+                }
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
               />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Modal</label>
               <input
-                type="number"
-                min="0"
-                step="any"
+                type="text"
+                inputMode="numeric"
+                placeholder="0"
                 value={editForm.cost_price}
-                onChange={(e) => setEditForm({ ...editForm, cost_price: e.target.value })}
+                onChange={(e) =>
+                  setEditForm({
+                    ...editForm,
+                    cost_price: formatThousandInput(e.target.value),
+                  })
+                }
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
               />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Harga Jual</label>
               <input
-                type="number"
-                min="0"
-                step="any"
+                type="text"
+                inputMode="numeric"
+                placeholder="0"
                 value={editForm.selling_price}
-                onChange={(e) => setEditForm({ ...editForm, selling_price: e.target.value })}
+                onChange={(e) =>
+                  setEditForm({
+                    ...editForm,
+                    selling_price: formatThousandInput(e.target.value),
+                  })
+                }
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
               />
             </div>

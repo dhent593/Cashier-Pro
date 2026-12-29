@@ -241,9 +241,6 @@ export function AppShell({
                 className="w-full h-11 object-contain"
               />
             </div>
-            <span className="text-[11px] text-white/85 font-medium truncate block text-center mt-2">
-              CashierPro · {settings.store_name}
-            </span>
           </Link>
 
           <nav className="space-y-1 overflow-y-auto pr-1 flex-1">

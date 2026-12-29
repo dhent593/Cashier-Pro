@@ -81,7 +81,7 @@ export function LoginForm({ configured }: { configured: boolean }) {
               />
             </div>
             <p className="text-xs text-white/90 font-medium">
-              CashierPro — Sistem Kasir (POS) & Inventory Multi-Cabang
+              Sistem Kasir (POS) & Inventory Multi-Cabang
             </p>
           </div>
         </div>
@@ -150,7 +150,7 @@ export function LoginForm({ configured }: { configured: boolean }) {
             disabled={loading || !configured}
             className="w-full py-2.5 rounded-xl bg-brand hover:bg-brand-dark text-white font-semibold text-sm shadow-md shadow-brand/25 transition active:scale-[0.99] disabled:opacity-60"
           >
-            {loading ? "Memverifikasi..." : "Masuk ke CashierPro"}
+            {loading ? "Memverifikasi..." : "Masuk"}
           </button>
 
           <p className="text-[11px] text-center text-slate-400 pt-1">

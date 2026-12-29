@@ -76,6 +76,27 @@ body {
   }
 }
 
+.catalog-panel-enter {
+  animation: catalogPanelEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes catalogPanelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .catalog-panel-enter {
+    animation: none;
+  }
+}
+
 .nav-progress-bar {
   animation: navProgress 1s ease-in-out infinite;
 }

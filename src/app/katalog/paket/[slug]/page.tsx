@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Check, MessageCircle, Package } from "lucide-react";
 import { getPublicCatalogData } from "@/lib/catalog";
+import { DescriptionChecklist } from "@/components/catalog/description-checklist";
 import { fmtMoney, formatDays } from "@/lib/format";
 import { STORE_SERVICES_TAGLINE, STORE_WA_INTL } from "@/lib/branding";
 import { normalizeWaPhone } from "@/lib/receipt";
@@ -122,9 +123,11 @@ export default async function PublicPackageDetailPage({
                   {pkg.name}
                 </h1>
                 {pkg.description && (
-                  <p className="text-sm text-slate-500 max-w-xl leading-relaxed whitespace-pre-line">
-                    {pkg.description}
-                  </p>
+                  <DescriptionChecklist
+                    text={pkg.description}
+                    variant="detail"
+                    className="pt-0.5"
+                  />
                 )}
               </div>
 

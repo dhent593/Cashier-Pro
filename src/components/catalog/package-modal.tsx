@@ -14,6 +14,7 @@ import {
   sanitizeDecimalInput,
 } from "@/lib/format";
 import { Modal } from "@/components/ui/modal";
+import { DescriptionChecklist } from "@/components/catalog/description-checklist";
 import type {
   CatalogPackage,
   CatalogPackageItem,
@@ -626,7 +627,7 @@ export function PackageModal({
               Deskripsi Singkat / Garansi
             </label>
             <span className="text-[10.5px] text-slate-400">
-              Tekan Enter untuk baris baru / list
+              Tekan Enter untuk list centang hijau otomatis
             </span>
           </div>
           <textarea
@@ -637,6 +638,14 @@ export function PackageModal({
             onChange={(e) => setDescription(e.target.value)}
             className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs sm:text-sm leading-relaxed min-h-[84px] max-h-[260px] overflow-y-auto resize-none"
           />
+          {description.trim() && (
+            <div className="mt-2 p-2.5 sm:p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                Preview Tampilan di Kartu
+              </p>
+              <DescriptionChecklist text={description} variant="compact" />
+            </div>
+          )}
         </div>
 
         {/* List Barang / Jasa dalam Paket */}

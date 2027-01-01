@@ -4,6 +4,8 @@ import Link from "next/link";
 import type { MouseEvent } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Calculator,
+  ChevronRight,
   ImageOff,
   LayoutGrid,
   List,
@@ -353,6 +355,12 @@ export function PublicCatalogView({
                 {cat.name}
               </Link>
             ))}
+            <Link
+              href="/katalog/simulasi-rab"
+              className="px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-bold bg-brand-light text-brand-active hover:bg-brand hover:text-white inline-flex items-center gap-1 transition-all duration-200 active:scale-95"
+            >
+              <Calculator className="w-3 h-3" /> Simulasi RAB
+            </Link>
           </div>
 
           <div className="flex items-center gap-2">
@@ -402,6 +410,29 @@ export function PublicCatalogView({
 
         {/* Konten Tab Aktif (layar, dengan animasi transisi smooth) */}
         <div key={currentTab} className="space-y-5 sm:space-y-6 catalog-panel-enter no-print">
+          {/* CTA Tipis menuju Simulasi RAB */}
+          <Link
+            href="/katalog/simulasi-rab"
+            className="flex items-center justify-between gap-3 p-3 sm:p-3.5 rounded-2xl bg-gradient-to-r from-[#fbecef] to-white shadow-card hover:shadow-md transition duration-200 group"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-brand text-white flex items-center justify-center shrink-0">
+                <Calculator className="w-4 h-4 sm:w-5 sm:h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-extrabold text-slate-800 truncate">
+                  Simulasi RAB Pemasangan CCTV
+                </p>
+                <p className="text-[10.5px] sm:text-xs text-slate-500 truncate">
+                  Hitung estimasi biaya sesuai lokasi, jumlah kamera, kabel & hardisk
+                </p>
+              </div>
+            </div>
+            <span className="px-2.5 py-1.5 rounded-xl bg-brand text-white text-[11px] font-bold inline-flex items-center gap-1 shrink-0 group-hover:bg-brand-dark transition">
+              Hitung <ChevronRight className="w-3.5 h-3.5" />
+            </span>
+          </Link>
+
           {/* Section Paket / Bundling (layar) */}
           {(filteredPackages.length > 0 || isPackagesOnly) && (
             <section className="space-y-3 sm:space-y-3.5">

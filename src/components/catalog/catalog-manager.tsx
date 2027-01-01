@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Calculator,
   Copy,
   ExternalLink,
   Eye,
@@ -20,6 +21,7 @@ import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { fmtMoney, formatDays } from "@/lib/format";
 import { PackageModal } from "@/components/catalog/package-modal";
+import { RabManager } from "@/components/catalog/rab-manager";
 import { Modal } from "@/components/ui/modal";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type {
@@ -27,6 +29,7 @@ import type {
   Category,
   CurrencySymbol,
   Product,
+  RabItem,
   UserRole,
 } from "@/types/database";
 
@@ -34,10 +37,12 @@ interface CatalogManagerProps {
   initialProducts: Product[];
   categories: Category[];
   initialPackages: CatalogPackage[];
+  initialRabItems: RabItem[];
   currency: CurrencySymbol;
   storeName: string;
   role: UserRole;
   migrationPending?: boolean;
+  rabMigrationPending?: boolean;
 }
 
 function makeSlug(val: string): string {
@@ -52,13 +57,15 @@ export function CatalogManager({
   initialProducts,
   categories,
   initialPackages,
+  initialRabItems,
   currency,
   storeName,
   role,
   migrationPending = false,
+  rabMigrationPending = false,
 }: CatalogManagerProps) {
   const canEdit = ["owner", "admin", "gudang"].includes(role);
-  const [tab, setTab] = useState<"links" | "packages" | "products">("links");
+  const [tab, setTab] = useState<"links" | "packages" | "products" | "rab">("links");
   const [origin, setOrigin] = useState("");
   const [products, setProducts] = useState<Product[]>(initialProducts);
   const [packages, setPackages] = useState<CatalogPackage[]>(initialPackages);
@@ -288,6 +295,7 @@ export function CatalogManager({
                 { id: "links", label: "Link & Katalog", icon: Link2 },
                 { id: "packages", label: "Paket / Bundling", icon: Package },
                 { id: "products", label: "Produk di Katalog", icon: LayoutGrid },
+                { id: "rab", label: "Simulasi RAB", icon: Calculator },
               ] as const
             ).map((t) => (
               <button
@@ -400,6 +408,46 @@ export function CatalogManager({
                       </a>
                       <a
                         href="/katalog/paket-bundling"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 rounded-lg bg-brand text-white hover:bg-brand-dark text-xs font-semibold inline-flex items-center gap-1 transition"
+                      >
+                        <ExternalLink className="w-3 h-3" /> Buka
+                      </a>
+                    </div>
+                  </div>
+
+                  {/* Kartu Link Khusus Simulasi RAB Pemasangan */}
+                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col justify-between gap-3">
+                    <div>
+                      <p className="font-bold text-slate-800 text-sm inline-flex items-center gap-1.5">
+                        <Calculator className="w-4 h-4 text-brand" /> Simulasi RAB Pemasangan
+                      </p>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        Kalkulator estimasi biaya pemasangan CCTV untuk pelanggan
+                      </p>
+                      <p className="text-[11px] font-mono text-brand mt-2 break-all">
+                        {fullUrl("/katalog/simulasi-rab")}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleCopy("/katalog/simulasi-rab", "Simulasi RAB")}
+                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold shadow-xs inline-flex items-center gap-1"
+                      >
+                        <Copy className="w-3 h-3" /> Salin
+                      </button>
+                      <a
+                        href={makeWaShare("/katalog/simulasi-rab", "Simulasi RAB Pemasangan CCTV")}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1"
+                      >
+                        <MessageCircle className="w-3 h-3" /> WA
+                      </a>
+                      <a
+                        href="/katalog/simulasi-rab"
                         target="_blank"
                         rel="noopener noreferrer"
                         className="px-3 py-1.5 rounded-lg bg-brand text-white hover:bg-brand-dark text-xs font-semibold inline-flex items-center gap-1 transition"
@@ -734,6 +782,21 @@ export function CatalogManager({
               </table>
             </div>
           </div>
+        )}
+
+        {/* TAB 4: SIMULASI RAB */}
+        {tab === "rab" && (
+          <RabManager
+            initialItems={initialRabItems}
+            products={products}
+            currency={currency}
+            storeName={storeName}
+            origin={origin}
+            canEdit={canEdit}
+            migrationPending={rabMigrationPending}
+            onCopyLink={handleCopy}
+            makeWaShare={makeWaShare}
+          />
         )}
       </div>
 

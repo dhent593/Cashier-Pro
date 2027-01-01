@@ -10,6 +10,22 @@ export type PayrollPaymentMethod = "transfer" | "cash";
 export type PaperSize = "58mm" | "80mm";
 export type ReceiptFormat = "58mm" | "80mm" | "a4";
 export type CurrencySymbol = "Rp" | "₹" | "$";
+export type RabSlot =
+  | "camera_indoor"
+  | "camera_outdoor"
+  | "recorder_analog"
+  | "recorder_ip"
+  | "cable"
+  | "hdd"
+  | "install_service"
+  | "addon_monitor"
+  | "addon_conduit"
+  | "addon_power"
+  | "addon_connector"
+  | "addon_rack"
+  | "addon_other";
+export type RabSystemType = "analog" | "ip" | "both";
+export type RabQtyMode = "fixed" | "per_camera" | "per_conduit_3m" | "manual";
 export type StockMovementType =
   | "initial"
   | "sale"
@@ -111,6 +127,27 @@ export interface CatalogPackage {
   updated_at: string;
   categories?: Pick<Category, "id" | "name" | "slug"> | null;
   catalog_package_items?: CatalogPackageItem[];
+}
+
+export interface RabItem {
+  id: string;
+  product_id: string | null;
+  slot: RabSlot;
+  system_type: RabSystemType;
+  channel_capacity: number | null;
+  storage_tb: number | null;
+  custom_label: string;
+  unit: string;
+  manual_price: number;
+  default_qty_mode: RabQtyMode;
+  default_qty: number;
+  note: string;
+  is_default: boolean;
+  is_active: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  products?: Pick<Product, "id" | "sku" | "name" | "unit" | "selling_price" | "hide_price" | "image_url" | "is_active"> | null;
 }
 
 export interface ProductWithStock extends Product {
